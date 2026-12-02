@@ -157,3 +157,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_rz_food_log_meal_food
     ON rz_food_log (meal_log_id, food_id) WHERE meal_log_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_rz_food_log_meal ON rz_food_log (meal_log_id);
+
+-- Idempotency keys for client retries.
+--
+-- The PWA queues taps while it has no signal and replays them later. A retry
+-- after a timeout can reach a server that already committed the first attempt,
+-- so every queued mutation carries a client-generated key; the second arrival
+-- returns the current state instead of recording the same try twice. Rows are
+-- pruned opportunistically (14 days) by the handlers that insert them.
+CREATE TABLE IF NOT EXISTS rz_idempotency (
+    user_id    INTEGER NOT NULL REFERENCES rz_users(id) ON DELETE CASCADE,
+    key        TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rz_idempotency_created ON rz_idempotency (created_at);

@@ -27,17 +27,12 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,ico,png,svg,webmanifest}'],
         navigateFallbackDenylist: [/^\/api\//],
         navigateFallback: '/index.html',
-        runtimeCaching: [
-          {
-            urlPattern: /^\/api\/.*/,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-cache',
-              expiration: { maxEntries: 60, maxAgeSeconds: 10 },
-              networkTimeoutSeconds: 4,
-            },
-          },
-        ],
+        // The API is deliberately NOT cached by the service worker. Data is
+        // cached in IndexedDB instead (src/offline/reads.ts), because only the
+        // app knows how to layer queued offline mutations on top of a stale
+        // response — a blind NetworkFirst cache would show numbers that ignore
+        // taps the parent just recorded.
+        cleanupOutdatedCaches: true,
       },
       manifest: {
         name: 'Rozszerzify — dieta niemowlaka',

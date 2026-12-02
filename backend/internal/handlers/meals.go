@@ -815,6 +815,27 @@ func (h *MealHandler) Try(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A retry of a request that already committed (offline queue) must not
+	// record the serving — and every ingredient try it created — twice.
+	if key := idempotencyKey(r); key != "" {
+		fresh, err := claimIdempotency(tx, uid, key)
+		if err != nil {
+			log.Printf("[MEALS] try claim idempotency: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if !fresh {
+			_ = tx.Rollback()
+			m, err := h.fetchMeal(h.DB, id, uid)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, "internal error")
+				return
+			}
+			writeJSON(w, http.StatusOK, m)
+			return
+		}
+	}
+
 	// One timestamp for the whole serving: the parent event, the component
 	// meal events and every product try must line up.
 	ts := time.Now()

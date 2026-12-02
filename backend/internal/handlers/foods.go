@@ -431,6 +431,27 @@ func (h *FoodHandler) Try(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A retry of a request that already committed (offline queue) must not
+	// record the try twice: answer with the current state instead.
+	if key := idempotencyKey(r); key != "" {
+		fresh, err := claimIdempotency(tx, uid, key)
+		if err != nil {
+			log.Printf("[FOODS] try claim idempotency: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if !fresh {
+			_ = tx.Rollback()
+			f, err := h.fetchFood(h.DB, id, uid)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, "internal error")
+				return
+			}
+			writeJSON(w, http.StatusOK, f)
+			return
+		}
+	}
+
 	if _, err := tx.Exec(
 		`INSERT INTO rz_food_log (food_id, user_id, note, rating, tried_at)
 		 VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, NOW()))`,
