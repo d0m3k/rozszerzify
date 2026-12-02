@@ -24,6 +24,10 @@ echo "=== Copying backend binary ==="
 "${SCP[@]}" build/rozszerzify "$HOST:/opt/rozszerzify/"
 
 echo "=== Copying frontend ==="
+# Drop the previous bundle first: `scp -r` merges into an existing dist/, so
+# every old content-hashed asset stays behind forever. Removed while the service
+# is stopped, so nginx never sees a half-copied dist.
+"${SSH[@]}" "$HOST" "rm -rf /opt/rozszerzify/frontend/dist"
 "${SCP[@]}" -r frontend/dist "$HOST:/opt/rozszerzify/frontend/"
 # scp preserves Termux's restrictive modes — nginx (www-data) needs read+exec
 "${SSH[@]}" "$HOST" "chmod -R a+rX /opt/rozszerzify/frontend"

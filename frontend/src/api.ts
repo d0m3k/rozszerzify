@@ -218,7 +218,6 @@ export const api = {
     request<{ turnstile_site_key?: string }>('/api/config'),
 
   listFoods: () => readFoods(),
-  getFood: (id: number) => request<Food>(`/api/foods/${id}`),
   createFood: (data: { name: string; categories: string[]; emoji?: string; notes?: string; target?: number }) =>
     request<Food>('/api/foods', { method: 'POST', body: JSON.stringify(data) }),
   updateFood: (id: number, data: { name?: string; emoji?: string; categories?: string[]; notes?: string; target?: number }) =>
@@ -284,19 +283,16 @@ export const api = {
       logId,
       rating,
     }),
-  untryFood: (id: number) => request<Food>(`/api/foods/${id}/untry`, { method: 'POST' }),
 
   foodLog: (id: number) => readFoodLog(id),
   recentLog: (limit = 50, offset = 0) => readRecentLog(limit, offset),
 
   listMeals: () => readMeals(),
-  getMeal: (id: number) => request<Meal>(`/api/meals/${id}`),
   createMeal: (data: { name: string; emoji?: string; notes?: string; target?: number; items: number[]; sub_meals?: number[] }) =>
     request<Meal>('/api/meals', { method: 'POST', body: JSON.stringify(data) }),
   updateMeal: (id: number, data: { name?: string; emoji?: string; notes?: string; target?: number; items?: number[]; sub_meals?: number[] }) =>
     request<Meal>(`/api/meals/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteMeal: (id: number) => request<{ ok: boolean }>(`/api/meals/${id}`, { method: 'DELETE' }),
-  untryMeal: (id: number) => request<Meal>(`/api/meals/${id}/untry`, { method: 'POST' }),
   mealLog: (id: number) => readMealLog(id),
 
   ranking: () => readRanking<RankingEntry[]>(),

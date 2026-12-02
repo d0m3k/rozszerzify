@@ -265,8 +265,9 @@ func seedData(conn *sql.DB, cfg *config.Config) error {
 // food list, so the new kid gets a separate set of trials. Exits 0 on
 // success, 1 on failure. Safe to run while the service is up.
 // Usage on the server:
-//   cd /opt/rozszerzify && ./rozszerzify -new-user <name> -new-pass <pass> \
-//     [-new-birth YYYY-MM-DD] [-new-start YYYY-MM-DD]
+//
+//	cd /opt/rozszerzify && ./rozszerzify -new-user <name> -new-pass <pass> \
+//	  [-new-birth YYYY-MM-DD] [-new-start YYYY-MM-DD]
 func createUser(conn *sql.DB, username, password, birthDate, startDate string) int {
 	username = strings.ToLower(strings.TrimSpace(username))
 	if username == "" {

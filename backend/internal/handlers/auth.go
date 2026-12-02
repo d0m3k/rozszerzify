@@ -117,7 +117,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	var userID int
 	err = h.DB.QueryRow(
-			`INSERT INTO rz_users (username, password_hash, birth_date, start_date)
+		`INSERT INTO rz_users (username, password_hash, birth_date, start_date)
 			 VALUES ($1, $2, NULLIF($3, '')::date, NULLIF($4, '')::date)
 			 RETURNING id`,
 		username, string(hash), req.BirthDate, req.StartDate,
