@@ -485,7 +485,38 @@ export function priorityTier(f: Food): number {
   return TIER[foodStatus(f)];
 }
 
-export type SortMode = 'priorytet' | 'kategorie' | 'az';
+export type SortMode = 'priorytet' | 'zalegle' | 'kategorie' | 'az';
+
+/**
+ * "Zaległe": foods split into never-tried and already-tried. The tried list
+ * is ordered by how old the last try is — oldest first, so the top rows are
+ * the ones the kid has not seen for the longest time.
+ */
+export function overdueBuckets(foods: Food[]): { untried: Food[]; tried: Food[] } {
+  const untried: Food[] = [];
+  const tried: Food[] = [];
+  for (const f of foods) (f.tries > 0 ? tried : untried).push(f);
+  untried.sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+  tried.sort((a, b) => {
+    const ta = a.last_tried_at ? Date.parse(a.last_tried_at) : 0;
+    const tb = b.last_tried_at ? Date.parse(b.last_tried_at) : 0;
+    return ta - tb || a.name.localeCompare(b.name, 'pl');
+  });
+  return { untried, tried };
+}
+
+/** Coarse "how long ago" label for a try: "dziś", "wczoraj", "12 dni temu". */
+export function triedAgo(iso: string): string {
+  const d = new Date(iso);
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const days = Math.round((today - day) / 86_400_000);
+  if (days <= 0) return 'dziś';
+  if (days === 1) return 'wczoraj';
+  if (days < 31) return `${days} dni temu`;
+  return `${Math.floor(days / 30)} mies. temu`;
+}
 
 export function sortFoods(foods: Food[], mode: SortMode, order?: string[]): { groups?: [string, Food[]][]; list?: Food[] } {
   if (mode === 'priorytet') {
@@ -496,6 +527,10 @@ export function sortFoods(foods: Food[], mode: SortMode, order?: string[]): { gr
       return (ci || a.name.localeCompare(b.name, 'pl'));
     });
     return { list };
+  }
+  if (mode === 'zalegle') {
+    // Rendered by FoodsPage through overdueBuckets.
+    return {};
   }
   if (mode === 'az') {
     return { list: [...foods].sort((a, b) => a.name.localeCompare(b.name, 'pl')) };

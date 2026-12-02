@@ -10,9 +10,11 @@ import {
   foodCategories,
   foodIcon,
   foodStatus,
+  overdueBuckets,
   progressPct,
   ratingMeta,
   sortFoods,
+  triedAgo,
 } from '../api';
 import { EmojiField } from '../components/EmojiField';
 
@@ -30,8 +32,9 @@ interface Props {
 
 const SORT_KEY = 'rz_sort';
 const COLLAPSED_KEY = 'rz_collapsed_cats';
+const UNTRIED_KEY = 'rz_untried_open';
 
-function FoodRow({ f, cats, showCat, onOpen, onPlus }: { f: Food; cats: Category[]; showCat: boolean; onOpen: (id: number) => void; onPlus: (f: Food) => void }) {
+function FoodRow({ f, cats, showCat, showAge, onOpen, onPlus }: { f: Food; cats: Category[]; showCat: boolean; showAge?: boolean; onOpen: (id: number) => void; onPlus: (f: Food) => void }) {
   const st = foodStatus(f);
   const meta = STATUS_META[st];
   const fill = st === 'ok' ? 'progress-fill done' : st === 'revisit' ? 'progress-fill revisit' : 'progress-fill';
@@ -68,6 +71,9 @@ function FoodRow({ f, cats, showCat, onOpen, onPlus }: { f: Food; cats: Category
           </span>
         </div>
         {f.last_meal_name && <div class="food-meal-line">🍲 ostatnia próba z dania «{f.last_meal_name}»</div>}
+        {showAge && f.last_tried_at && (
+          <div class="food-age">🕒 ostatnia próba: {triedAgo(f.last_tried_at)}</div>
+        )}
         {f.last_note && <div class="food-last-note">📝 {f.last_note}</div>}
       </div>
       <div class="food-actions">
@@ -100,6 +106,7 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
     }
   });
   const [editing, setEditing] = useState<string | null>(null);
+  const [untriedOpen, setUntriedOpen] = useState(() => localStorage.getItem(UNTRIED_KEY) === '1');
   const [draft, setDraft] = useState('');
   const [emojiDraft, setEmojiDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -117,6 +124,12 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
   function changeSort(s: SortMode) {
     setSort(s);
     localStorage.setItem(SORT_KEY, s);
+  }
+
+  function toggleUntried() {
+    const next = !untriedOpen;
+    setUntriedOpen(next);
+    localStorage.setItem(UNTRIED_KEY, next ? '1' : '0');
   }
 
   function openEditor(cat: string) {
@@ -149,6 +162,7 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
   }
 
   const { groups, list } = sortFoods(foods, sort, categories.map((c) => c.name));
+  const { untried, tried } = overdueBuckets(foods);
   const okCount = foods.filter((f) => foodStatus(f) === 'ok').length;
   const foldedCount = groups ? groups.filter(([cat]) => collapsed.includes(cat)).length : 0;
 
@@ -157,6 +171,10 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
       <div class="meals-head">
         <div>
           <h2 class="page-title">🍽️ Jedzenie</h2>
+          <p class="page-subtitle">
+            Co maluch już jadł i ile prób ma za sobą. Każde podanie logujesz jednym tapnięciem
+            w <b>+1</b> — po osiągnięciu celu produkt trafia do „✓ OK”.
+          </p>
         </div>
         <button class="btn-primary meals-new" onClick={onNew}>
           ＋ Nowy produkt
@@ -205,6 +223,9 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
         <button class={sort === 'priorytet' ? 'sort-btn active' : 'sort-btn'} onClick={() => changeSort('priorytet')}>
           🎯 Priorytet
         </button>
+        <button class={sort === 'zalegle' ? 'sort-btn active' : 'sort-btn'} onClick={() => changeSort('zalegle')}>
+          ⏳ Zaległe
+        </button>
         <button class={sort === 'kategorie' ? 'sort-btn active' : 'sort-btn'} onClick={() => changeSort('kategorie')}>
           🗂️ Kategorie
         </button>
@@ -220,11 +241,61 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
         </div>
       )}
 
+      {sort === 'zalegle' && (
+        <div class="sort-legend">
+          Od najdawniejszej ostatniej próby — produkty, których maluch dawno nie widział, są na górze.
+          Nigdy niepróbowane mają osobną, zwijaną sekcję.
+        </div>
+      )}
+
       {foods.length === 0 && (
         <div class="empty-state">
           <div class="empty-emoji">🍽️</div>
           <p>Lista jest pusta — dodaj pierwsze jedzenie!</p>
         </div>
+      )}
+
+      {sort === 'zalegle' && foods.length > 0 && (
+        <>
+          <section class="food-group">
+            <div class="group-head">
+              <button
+                class="group-title"
+                aria-expanded={untriedOpen}
+                title={untriedOpen ? 'Zwiń sekcję' : 'Rozwiń sekcję'}
+                onClick={toggleUntried}
+              >
+                <span class="group-chevron">{untriedOpen ? '▼' : '▶'}</span>
+                🌱 Nigdy nie próbowane
+                <span class="group-count">{untried.length}</span>
+              </button>
+            </div>
+            {untriedOpen ? (
+              untried.length > 0 ? (
+                untried.map((f) => (
+                  <FoodRow key={f.id} f={f} cats={categories} showCat onOpen={onOpenDetail} onPlus={onPlus} />
+                ))
+              ) : (
+                <p class="group-collapsed-hint">Każdy produkt ma już za sobą przynajmniej jedną próbę 🎉</p>
+              )
+            ) : (
+              <p class="group-collapsed-hint">
+                {untried.length > 0
+                  ? `zwinięte — tapnij, żeby zobaczyć ${untried.length}`
+                  : 'brak produktów bez prób'}
+              </p>
+            )}
+          </section>
+          <section class="food-group">
+            <div class="group-head">
+              <div class="group-title group-title-static">⏳ Dawno nie próbowane</div>
+              <span class="group-count">{tried.length}</span>
+            </div>
+            {tried.map((f) => (
+              <FoodRow key={f.id} f={f} cats={categories} showCat showAge onOpen={onOpenDetail} onPlus={onPlus} />
+            ))}
+          </section>
+        </>
       )}
 
       {list && (

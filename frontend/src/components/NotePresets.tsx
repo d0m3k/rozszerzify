@@ -1,6 +1,7 @@
 // Quick note presets — one tap fills/cycles the note in the rating sheet
 // and the add-food form. Keeping the list short and practical.
 export const NOTE_PRESETS = [
+  'słoiczek',
   'papka',
   'całe',
   'w kawałkach',

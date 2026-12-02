@@ -43,6 +43,10 @@ co mu najbardziej podchodzi.
   ustawienia dania, a przy braku trafienia można od razu dodać produkt albo
   złożyć nowe danie z wpisaną nazwą
 - **Historia prób** — kiedy, z jaką notatką i oceną
+- **⏳ Zaległe (co dawno nie było na stole)** — osobny tryb sortowania listy:
+  produkty nigdy niepróbowane w zwijanej sekcji na górze, a pod nią wszystkie
+  już próbowane od **najdawniejszej ostatniej próby** (z podpisem „7 dni temu”),
+  więc najwyżej stoją te, o których łatwo zapomnieć
 - **🕒 Ostatnie próby** — jeden wspólny dziennik wszystkich produktów:
   pogrupowany po dniach, z godziną, oceną i notatką; tapnięcie wpisu otwiera
   dany produkt (a starsze wpisy doładowują się „Pokaż starsze”)
