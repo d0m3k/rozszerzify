@@ -28,7 +28,7 @@ interface Props {
   onBack: () => void;
   onPlus: () => void;
   onRemoveLog: (entry: LogEntry) => void;
-  onSave: (patch: { name?: string; emoji?: string; notes?: string; target?: number; items?: number[]; sub_meals?: number[] }) => Promise<void>;
+  onSave: (patch: { name?: string; emoji?: string; notes?: string; target?: number; items?: number[]; sub_meals?: number[] }) => Promise<boolean>;
   onDelete: () => void;
   onOpenFood: (id: number) => void;
   onOpenMeal: (id: number) => void;
@@ -53,6 +53,8 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
   const [editNote, setEditNote] = useState('');
   const [editWhen, setEditWhen] = useState('');
   const [editError, setEditError] = useState('');
+  // One-shot hint that the corrected try is waiting for the network.
+  const [editQueued, setEditQueued] = useState(false);
   const [logBusy, setLogBusy] = useState(false);
 
   function loadLog() {
@@ -83,19 +85,26 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
     setEditNote(l.note);
     setEditWhen(localInputValue(new Date(l.tried_at)));
     setEditError('');
+    setEditQueued(false);
   }
 
   async function saveLogEdit(l: LogEntry) {
     setLogBusy(true);
     setEditError('');
     try {
-      await api.updateMealLog(meal.id, l.id, {
-        rating: editRating,
-        note: editNote,
-        tried_at: new Date(editWhen).toISOString(),
-      });
+      const res = await api.updateMealLog(
+        meal.id,
+        l.id,
+        {
+          rating: editRating,
+          note: editNote,
+          tried_at: new Date(editWhen).toISOString(),
+        },
+        { rating: l.rating },
+      );
       setEditId(null);
       loadLog();
+      if (res.queued) setEditQueued(true);
     } catch (err: unknown) {
       setEditError(err instanceof Error ? err.message : 'Nie udało się zapisać próby');
     } finally {
@@ -106,7 +115,7 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
   async function save() {
     setBusy(true);
     try {
-      await onSave({
+      const ok = await onSave({
         name: name.trim() || meal.name,
         emoji,
         notes,
@@ -114,8 +123,10 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
         items,
         sub_meals: subMeals,
       });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1500);
+      if (ok) {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      }
     } finally {
       setBusy(false);
     }
@@ -263,6 +274,9 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
           <h3 class="card-title">Historia zjedzonych dań</h3>
           {log === null && <p class="muted">Ładowanie…</p>}
           {log !== null && log.length === 0 && <p class="muted">Brak prób — naciśnij +1 po każdym podaniu dania.</p>}
+          {editQueued && (
+            <p class="offline-hint">⏳ Poprawka czeka na internet — wyślę ją automatycznie.</p>
+          )}
           {log !== null && log.length > 0 && (
             <ul class="log-list">
               {log.map((l) =>
@@ -319,11 +333,14 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
                         {fmtDateTime(l.tried_at)} ·{' '}
                         {l.parent_meal ? `🍲 część dania „${l.parent_meal}”` : '🍲 całe danie +1'}
                       </span>
+                      {l.pending && <span class="log-pending">⏳ czeka na wysłanie</span>}
                     </span>
-                    <button class="log-edit-btn" aria-label="edytuj tę próbę" onClick={() => startLogEdit(l)}>
-                      ✏️
-                    </button>
-                    {!l.parent_meal && (
+                    {!l.pending && (
+                      <button class="log-edit-btn" aria-label="edytuj tę próbę" onClick={() => startLogEdit(l)}>
+                        ✏️
+                      </button>
+                    )}
+                    {!l.parent_meal && !l.pending && (
                       <button class="log-del" aria-label="usuń tę próbę" onClick={() => onRemoveLog(l)}>
                         ✕
                       </button>

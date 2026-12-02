@@ -24,3 +24,5 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+# Local database dumps (contain real data — never commit)
+*.dump

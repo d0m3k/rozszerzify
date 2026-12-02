@@ -9,7 +9,7 @@ interface Props {
   onBack: () => void;
   onPlus: () => void;
   onRemoveLog: (entry: LogEntry) => void;
-  onSave: (patch: { emoji?: string; categories?: string[]; notes?: string; target?: number }) => Promise<void>;
+  onSave: (patch: { emoji?: string; categories?: string[]; notes?: string; target?: number }) => Promise<boolean>;
   onCreateCategory: (name: string) => Promise<Category>;
   onDelete: () => void;
 }
@@ -31,6 +31,8 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
   const [editWhen, setEditWhen] = useState('');
   const [editError, setEditError] = useState('');
   const [logBusy, setLogBusy] = useState(false);
+  // One-shot hint that the corrected try is waiting for the network.
+  const [editQueued, setEditQueued] = useState(false);
 
   function startLogEdit(l: LogEntry) {
     setEditId(l.id);
@@ -38,19 +40,26 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
     setEditNote(l.note);
     setEditWhen(localInputValue(new Date(l.tried_at)));
     setEditError('');
+    setEditQueued(false);
   }
 
   async function saveLogEdit(l: LogEntry) {
     setLogBusy(true);
     setEditError('');
     try {
-      await api.updateLog(food.id, l.id, {
-        rating: editRating,
-        note: editNote,
-        tried_at: new Date(editWhen).toISOString(),
-      });
+      const res = await api.updateLog(
+        food.id,
+        l.id,
+        {
+          rating: editRating,
+          note: editNote,
+          tried_at: new Date(editWhen).toISOString(),
+        },
+        { rating: l.rating },
+      );
       setEditId(null);
       loadLog();
+      if (res.queued) setEditQueued(true);
     } catch (err: unknown) {
       setEditError(err instanceof Error ? err.message : 'Nie udało się zapisać próby');
     } finally {
@@ -73,9 +82,11 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
   async function save() {
     setBusy(true);
     try {
-      await onSave({ categories: cats, emoji, notes, target: Math.max(1, parseInt(target) || 15) });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1500);
+      const ok = await onSave({ categories: cats, emoji, notes, target: Math.max(1, parseInt(target) || 15) });
+      if (ok) {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      }
     } finally {
       setBusy(false);
     }
@@ -197,6 +208,9 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
           <h3 class="card-title">Historia prób</h3>
           {log === null && <p class="muted">Ładowanie…</p>}
           {log !== null && log.length === 0 && <p class="muted">Brak prób — naciśnij +1 po każdym podaniu.</p>}
+          {editQueued && (
+            <p class="offline-hint">⏳ Poprawka czeka na internet — wyślę ją automatycznie.</p>
+          )}
           {log !== null && log.length > 0 && (
             <ul class="log-list">
               {log.map((l) =>
@@ -251,17 +265,22 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
                       <span class="log-note">{l.note || ratingMeta(l.rating).label.toLowerCase()}</span>
                       {l.meal_name && <span class="log-meal">🍲 próba z dania «{l.meal_name}»</span>}
                       <span class="log-date">{fmtDateTime(l.tried_at)}</span>
+                      {l.pending && <span class="log-pending">⏳ czeka na wysłanie</span>}
                     </span>
-                    <button class="log-edit-btn" aria-label="edytuj tę próbę" onClick={() => startLogEdit(l)}>
-                      ✏️
-                    </button>
-                    <button
-                      class="log-del"
-                      aria-label="usuń tę próbę"
-                      onClick={() => onRemoveLog(l)}
-                    >
-                      ✕
-                    </button>
+                    {!l.pending && (
+                      <button class="log-edit-btn" aria-label="edytuj tę próbę" onClick={() => startLogEdit(l)}>
+                        ✏️
+                      </button>
+                    )}
+                    {!l.pending && (
+                      <button
+                        class="log-del"
+                        aria-label="usuń tę próbę"
+                        onClick={() => onRemoveLog(l)}
+                      >
+                        ✕
+                      </button>
+                    )}
                   </li>
                 )
               )}

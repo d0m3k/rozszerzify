@@ -85,6 +85,43 @@ html, body {
 }
 .topbar-logout { font-size: 13px; }
 
+/* Offline queue state (see components/OfflineChip.tsx) */
+.offline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+.offline-chip-off { background: rgba(0, 0, 0, 0.06); color: var(--muted); }
+.offline-chip-wait {
+  background: rgba(123, 201, 80, 0.16);
+  color: var(--teal-dark);
+  border-color: rgba(123, 201, 80, 0.45);
+  cursor: pointer;
+}
+.offline-chip-warn { background: rgba(255, 138, 101, 0.16); color: #C4643F; }
+
+/* "This try/correction only exists on this phone yet" markers */
+.log-pending {
+  font-size: 11px;
+  font-weight: 700;
+  color: #C4643F;
+}
+.offline-hint {
+  font-size: 12px;
+  color: #C4643F;
+  background: rgba(255, 138, 101, 0.1);
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin: 0 0 10px;
+}
+
 /* === Buttons === */
 .btn-primary {
   background: var(--peach);

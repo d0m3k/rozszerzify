@@ -128,6 +128,7 @@ export function RecentPage({ tick, categories, onOpenDetail }: Props) {
                     <span class="recent-name">{e.food_name}</span>
                     <span class="recent-meta">
                       {meta.emoji} {e.note || meta.label.toLowerCase()}
+                      {e.pending && <span class="log-pending"> · ⏳ czeka na wysłanie</span>}
                     </span>
                     {e.meal_name && <span class="recent-meal">🍲 z dania «{e.meal_name}»</span>}
                   </span>

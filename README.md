@@ -65,6 +65,16 @@ co mu najbardziej podchodzi.
   zapisywanie prób (+1, edycja) nie wysyła już nic — te same kamienie milowe
   (pierwsza próba, cel, „✓ OK”) widać od razu w aplikacji
 - **PWA** — instalacja na ekran główny, offline shell
+- **🔌 Tryb offline** — po pierwszym wejściu z internetem listy produktów, dań,
+  kategorii, statystyki i historia siedzą w IndexedDB, więc aplikacja otwiera się
+  i działa bez zasięgu. **Tapnięcia +1, oceny i poprawki prób zapisują się na
+  telefonie** (trwała kolejka) i wysyłają się same, gdy wróci internet — także po
+  zamknięciu aplikacji czy restarcie telefonu. Kolejka jest per konto i wysyła
+  się w kolejności; każdy wpis ma klucz idempotencji, więc ponowna próba
+  wysyłki po timeoucie nie policzy próby dwa razy. Stan widać w belce górnej:
+  `📴 N` (brak sieci, N czeka), `☁️ N` (tapnij, żeby wysłać teraz), `⚠️ N`
+  (serwer odrzucił wpis — szczegóły w dymku). Zmiany *definicji* (nowy produkt,
+  danie, kategoria, zmiana celu) wymagają internetu — to plan, nie zdarzenie
 - **🖥️ Układ responsywny** — na telefonie wszystko działa jak dotąd (dolna belka,
   ocena wysuwana od dołu); tablet i desktop dostają szerszy shell: karty produktów
   i dań w kilku kolumnach, nawigacja jako lewa belka, karta produktu/dania w dwóch
@@ -113,6 +123,39 @@ licznik prób, ranking i statystyki (wiek + odliczanie liczone z jego dat).
 Logowanie: ten sam co zwykle ekran — login + hasło (front zapamiętuje
 ostatnio użyty login).
 
+## Tryb offline
+
+Aplikacja działa w dwóch warstwach:
+
+1. **Service worker** (`vite-plugin-pwa`) trzyma tylko shell (JS/CSS/ikony) —
+   dzięki temu PWA w ogóle się otwiera. API **nie** jest cache'owane przez SW:
+   ślepy cache pokazywałby liczby bez tapnięć, które rodzic właśnie zrobił.
+2. **Warstwa offline w aplikacji** (`frontend/src/offline/`):
+   - `idb.ts` — key/value na IndexedDB (fallback: localStorage, potem pamięć —
+     tryb prywatny nie może wywalić aplikacji),
+   - `reads.ts` — każde GET idzie najpierw do sieci; gdy **żądanie nie dotarło**
+     (timeout/brak sieci), serwowany jest ostatni snapshot dla tej ścieżki
+     (klucz per konto, więc dwa maluchy na jednym telefonie się nie mieszają),
+   - `overlay.ts` — na snapshot nakładane są zmiany z kolejki, więc po tapnięciu
+     offline licznik rośnie od razu (dania rozwijane lokalnie na składniki),
+   - `queue.ts` — trwała kolejka mutacji: kolejność, backoff, wznawianie po
+     powrocie sieci/foregroundzie, `401` zatrzymuje wysyłkę, błąd walidacji
+     (400/404/409) wyrzuca wpis z kolejki i pokazuje komunikat zamiast blokować
+     resztę.
+
+Co kolejkuje się offline: `+1` produktu, `+1` dania, poprawa i usunięcie
+zapisanej próby (produktu i dania). Co wymaga internetu: dodanie/edycja/usunięcie
+produktu, dania i kategorii, rejestracja i logowanie.
+
+Idempotencja: każda mutacja z kolejki — a także jej pierwsza, bezpośrednia
+próba, która mogła utknąć po stronie serwera — niesie nagłówek
+`X-Idempotency-Key` (uuid, ten sam przy ponowieniu). Backend sprawdza klucz
+przy `+1` (produkt i danie): zapisuje go w `rz_idempotency` w tej samej
+transakcji co zmianę, więc powtórka dostaje **200 z aktualnym stanem**, a nie
+drugą próbę. Klucze starsze niż 14 dni są czyszczone przy okazji. Poprawki i
+usunięcia prób wysyłają ten nagłówek także, ale go nie potrzebują — `PUT` i
+`DELETE` są same w sobie idempotentne (a `404` po powtórce znaczy „już zrobione”).
+
 ## Deploy na VPS
 
 ```bash
@@ -143,7 +186,7 @@ Backend słucha na `127.0.0.1:8081` (8080 zajmuje rybaspotting).
 | GET | `/api/categories` | kategorie konta (z `food_count`, `emoji`, `sort_order`) |
 | POST | `/api/categories` | nowa kategoria (`{name, emoji?}`) |
 | PUT/DELETE | `/api/categories/{id}` | nazwa / ikonka / kolejność / usunięcie (produkty wracają do pozostałych kategorii, w skrajnym razie do `inne`) |
-| POST | `/api/foods/{id}/try` | `{rating: 1–4, note?, tried_at?}` — zarejestruj próbę (`tried_at` = RFC3339, domyślnie teraz; nie z przyszłości) |
+| POST | `/api/foods/{id}/try` | `{rating: 1–4, note?, tried_at?}` — zarejestruj próbę (`tried_at` = RFC3339, domyślnie teraz; nie z przyszłości); opcjonalny `X-Idempotency-Key` |
 | POST | `/api/foods/{id}/untry` | cofnij ostatnią próbę (pomyłka) |
 | GET | `/api/foods/{id}/log` | historia prób (każda próba ma `meal_log_id`/`meal_name`, gdy pochodzi z dania) |
 | GET | `/api/log` | wspólny dziennik prób wszystkich produktów (`?limit=` 1–200, domyślnie 50; `?offset=`) |
@@ -151,7 +194,7 @@ Backend słucha na `127.0.0.1:8081` (8080 zajmuje rybaspotting).
 | GET | `/api/meals` | lista dań z pełnym składem (`items[]`, `sub_meals[]`) i agregatami ocen |
 | POST | `/api/meals` | nowe danie (`{name, emoji?, notes?, target?, items: [food_id, …], sub_meals?: [meal_id, …]}`) |
 | GET/PUT/DELETE | `/api/meals/{id}` | szczegóły / edycja (te same pola; `items` i/lub `sub_meals` zastępują skład) / usunięcie |
-| POST | `/api/meals/{id}/try` | `{rating: 1–4, note?, tried_at?}` — zjedzone danie: +1 dla dania, dań-składników i każdego (unikalnego) produktu |
+| POST | `/api/meals/{id}/try` | `{rating: 1–4, note?, tried_at?}` — zjedzone danie: +1 dla dania, dań-składników i każdego (unikalnego) produktu; opcjonalny `X-Idempotency-Key` |
 | POST | `/api/meals/{id}/untry` | cofnij ostatnie samodzielne zjedzone danie (razem z próbami składników) |
 | GET | `/api/meals/{id}/log` | historia zjedzonych dań (`parent_meal` przy próbie będącej częścią większego posiłku) |
 | PUT/DELETE | `/api/meals/{id}/log/{logId}` | popraw / usuń zdarzenie dania (usunięcie odbija się na próbach produktów i dań-składników; próby-składniki trzeba usunąć razem z całym posiłkiem) |

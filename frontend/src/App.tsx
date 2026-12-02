@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { loadAuth, clearAuth, saveAuth, AuthState } from './stores/auth';
-import { api, Category, Food, LogEntry, Meal, RankingEntry, Stats, mealItemIcon, normalize, subMealIcon } from './api';
+import { api, Category, Food, LogEntry, Meal, RankingEntry, Stats, errorMessage, mealItemIcon, normalize, subMealIcon } from './api';
+import { initOffline, onFlushed, refreshPendingCount, retryNow } from './offline/queue';
+import { useOfflineStatus } from './offline/status';
+import { OfflineChip } from './components/OfflineChip';
 import { LoginPage } from './pages/Login';
 import { RegisterPage } from './pages/Register';
 import { FoodsPage } from './pages/Foods';
@@ -122,6 +125,24 @@ export function App() {
     api.stats().then(setStats).catch(() => {});
   }, [auth, tick]);
 
+  // Offline queue: drain on start / reconnect, refresh when something landed,
+  // and tell the parent what happened.
+  useEffect(() => {
+    initOffline();
+    void refreshPendingCount();
+    return onFlushed((r) => {
+      if (r.sent > 0) {
+        showToast(`☁️ Wysłano ${r.sent} ${r.sent === 1 ? 'zapis' : 'zapisy'} offline`);
+        refresh();
+      }
+      if (r.problems.length > 0) {
+        showToast(`Nie udało się wysłać: ${r.problems[0]}`, { duration: 7000, action: { label: 'OK', fn: () => {} } });
+      }
+    });
+  }, []);
+
+  const offline = useOfflineStatus();
+
   useEffect(() => {
     if (!auth || page !== 'ranking') return;
     setRankLoaded(false);
@@ -135,15 +156,27 @@ export function App() {
   }
 
   function handleLogout() {
+    // Queued taps are stored per account and only replay after this account
+    // logs in again — worth one confirmation while they are still unsent.
+    if (
+      offline.pending > 0 &&
+      !window.confirm(
+        `Na tym telefonie czeka ${offline.pending} ${offline.pending === 1 ? 'zmiana' : 'zmiany'} offline. ` +
+          'Wyślą się po ponownym zalogowaniu. Wylogować mimo to?',
+      )
+    ) {
+      return;
+    }
     clearAuth();
     setAuth(null);
   }
 
   async function handleTry(foodId: number, rating: number, note?: string, triedAt?: string) {
     try {
-      await api.tryFood(foodId, rating, note, triedAt);
-    } catch {
-      /* ignore */
+      const res = await api.tryFood(foodId, rating, note, triedAt);
+      if (res.queued) showToast('📴 Zapisane offline — wyślę, gdy wróci internet', { duration: 4000 });
+    } catch (err) {
+      showToast(`Nie udało się zapisać: ${errorMessage(err)}`);
     } finally {
       setSheetFor(null);
       refresh();
@@ -152,16 +185,20 @@ export function App() {
 
   async function handleTryMeal(meal: Meal, rating: number, note?: string, triedAt?: string) {
     try {
-      await api.tryMeal(meal.id, rating, note, triedAt);
-      const parts = [
-        `${meal.expanded_foods} ${meal.expanded_foods === 1 ? 'produkt' : 'produkty'}`,
-        ...(meal.expanded_meals > 0
-          ? [`${meal.expanded_meals} ${meal.expanded_meals === 1 ? 'danie-składnik' : 'dania-składniki'}`]
-          : []),
-      ];
-      showToast(`✓ ${meal.name} — +1 danie i ${parts.join(' + ')}`);
-    } catch {
-      /* ignore */
+      const res = await api.tryMeal(meal.id, rating, note, triedAt, meal.name);
+      if (res.queued) {
+        showToast('📴 Zapisane offline — wyślę, gdy wróci internet', { duration: 4000 });
+      } else {
+        const parts = [
+          `${meal.expanded_foods} ${meal.expanded_foods === 1 ? 'produkt' : 'produkty'}`,
+          ...(meal.expanded_meals > 0
+            ? [`${meal.expanded_meals} ${meal.expanded_meals === 1 ? 'danie-składnik' : 'dania-składniki'}`]
+            : []),
+        ];
+        showToast(`✓ ${meal.name} — +1 danie i ${parts.join(' + ')}`);
+      }
+    } catch (err) {
+      showToast(`Nie udało się zapisać: ${errorMessage(err)}`);
     } finally {
       setMealSheetFor(null);
       refresh();
@@ -195,44 +232,61 @@ export function App() {
 
   async function handleRemoveMealLog(mealId: number, entry: LogEntry) {
     try {
-      await api.deleteMealLog(mealId, entry.id);
-    } catch {
-      return;
+      const res = await api.deleteMealLog(mealId, entry.id, entry.rating);
+      refresh();
+      showToast(res.queued ? '📴 Usunięcie zapisane offline' : 'Usunięto próbę dania (i próby produktów)', {
+        action: { label: 'Cofnij', fn: () => restoreMealTry(mealId, entry) },
+        duration: 6000,
+      });
+    } catch (err) {
+      showToast(`Nie udało się usunąć: ${errorMessage(err)}`);
     }
-    refresh();
-    showToast('Usunięto próbę dania (i próby produktów)', {
-      action: { label: 'Cofnij', fn: () => restoreMealTry(mealId, entry) },
-      duration: 6000,
-    });
   }
 
   // Removing one specific ✕ entry from the history log (undo offered).
   async function handleRemoveLog(foodId: number, entry: LogEntry) {
     try {
-      await api.deleteLog(foodId, entry.id);
-    } catch {
-      return;
+      const res = await api.deleteLog(foodId, entry.id, entry.rating);
+      refresh();
+      showToast(res.queued ? '📴 Usunięcie zapisane offline' : 'Usunięto próbę', {
+        action: { label: 'Cofnij', fn: () => restoreTry(foodId, entry) },
+        duration: 6000,
+      });
+    } catch (err) {
+      showToast(`Nie udało się usunąć: ${errorMessage(err)}`);
     }
-    refresh();
-    showToast('Usunięto próbę', {
-      action: { label: 'Cofnij', fn: () => restoreTry(foodId, entry) },
-      duration: 6000,
-    });
   }
 
-  async function handleSave(foodId: number, patch: { emoji?: string; categories?: string[]; notes?: string; target?: number }) {
-    await api.updateFood(foodId, patch);
-    refresh();
-    showToast('✓ Zapisano');
+  // Product/meal settings are edited rarely and describe the plan, not a tap
+  // that already happened — they are deliberately not queued offline.
+  async function handleSave(
+    foodId: number,
+    patch: { emoji?: string; categories?: string[]; notes?: string; target?: number },
+  ): Promise<boolean> {
+    try {
+      await api.updateFood(foodId, patch);
+      refresh();
+      showToast('✓ Zapisano');
+      return true;
+    } catch (err) {
+      showToast(`Nie zapisano: ${errorMessage(err)}`);
+      return false;
+    }
   }
 
   async function handleSaveMeal(
     mealId: number,
     patch: { name?: string; emoji?: string; notes?: string; target?: number; items?: number[]; sub_meals?: number[] },
-  ) {
-    await api.updateMeal(mealId, patch);
-    refresh();
-    showToast('✓ Zapisano danie');
+  ): Promise<boolean> {
+    try {
+      await api.updateMeal(mealId, patch);
+      refresh();
+      showToast('✓ Zapisano danie');
+      return true;
+    } catch (err) {
+      showToast(`Nie zapisano: ${errorMessage(err)}`);
+      return false;
+    }
   }
 
   // Creating a category inline (food forms) returns it so the form can select it.
@@ -255,17 +309,25 @@ export function App() {
   }
 
   async function handleDelete(foodId: number) {
-    await api.deleteFood(foodId);
-    go('foods');
-    refresh();
-    showToast('Usunięto z listy');
+    try {
+      await api.deleteFood(foodId);
+      go('foods');
+      refresh();
+      showToast('Usunięto z listy');
+    } catch (err) {
+      showToast(`Nie usunięto: ${errorMessage(err)}`);
+    }
   }
 
   async function handleDeleteMeal(mealId: number) {
-    await api.deleteMeal(mealId);
-    go('meals');
-    refresh();
-    showToast('Usunięto danie');
+    try {
+      await api.deleteMeal(mealId);
+      go('meals');
+      refresh();
+      showToast('Usunięto danie');
+    } catch (err) {
+      showToast(`Nie usunięto: ${errorMessage(err)}`);
+    }
   }
 
   async function handleQuickAdd(name: string, cats: string[]) {
@@ -323,6 +385,12 @@ export function App() {
           <span class="topbar-logo">🥣</span>
           <span class="topbar-title">Rozszerzify</span>
           <span class="topbar-user">{auth.username}</span>
+          <OfflineChip
+            status={offline}
+            onRetry={() => {
+              void retryNow();
+            }}
+          />
         </div>
         <button class="btn-ghost topbar-logout" onClick={handleLogout}>
           Wyloguj
@@ -330,6 +398,12 @@ export function App() {
       </header>
 
       <div class="app-content">
+        {!offline.online && foods.length === 0 && (
+          <p class="offline-hint">
+            📴 Brak internetu i brak zapisanych danych na tym telefonie. Połącz się raz, żeby lista
+            produktów trafiła do pamięci offline.
+          </p>
+        )}
         {page === 'foods' && (
           <FoodsPage
             foods={foods}

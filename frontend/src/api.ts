@@ -1,4 +1,13 @@
 // API client + shared types for Rozszerzify
+//
+// Reads go through the offline cache and mutations that matter in the field
+// (a tap, a corrected try) fall back to the persistent queue — see ./offline.
+
+import { http, isOfflineError, errorMessage, ApiError, NetworkError } from './offline/http';
+import { enqueuePrepared, newOpId, type NewOp, type QueuedOp } from './offline/queue';
+import { readFoodLog, readFoods, readMealLog, readMeals, readRanking, readRecentLog, readStats, readWithCache } from './offline/reads';
+
+export { ApiError, NetworkError, isOfflineError, errorMessage };
 
 export interface Food {
   id: number;
@@ -92,6 +101,8 @@ export interface LogEntry {
   /** Set when this meal event was itself a component of a bigger serving. */
   parent_log_id?: number;
   parent_meal?: string;
+  /** Recorded on this phone only; waiting in the offline queue (id is negative). */
+  pending?: boolean;
 }
 
 /** One try in the account-wide "Ostatnie próby" feed. */
@@ -130,31 +141,62 @@ export interface Category {
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const token = localStorage.getItem('raz_token');
-  const headers: Record<string, string> = { ...opts.headers };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  if (opts.body && !(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
-
-  const res = await fetch(path, {
-    method: opts.method || 'GET',
-    headers,
+  return http<T>(path, {
+    method: opts.method,
     body: opts.body,
+    headers: opts.headers,
   });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    if (res.status === 401) {
-      localStorage.removeItem('raz_token');
-    }
-    throw new Error(err.error || 'Wystąpił błąd');
-  }
-  return res.json();
 }
 
 interface RequestOptions {
   method?: string;
   body?: any;
   headers?: Record<string, string>;
+}
+
+/** Result of a mutation that may have been parked in the offline queue. */
+export interface WriteResult {
+  /** True when there was no network and the change waits for the next sync. */
+  queued: boolean;
+}
+
+// Send now, or park the change in the offline queue when the request never
+// reached the server. A server refusal (400/401/404…) is rethrown: those are
+// the user's to see, not something to replay forever.
+//
+// The op id doubles as the idempotency key and is generated *before* the
+// direct attempt: if the request timed out but the server committed it, the
+// later retry from the queue carries the same key and is answered with the
+// current state instead of recording the tap twice.
+async function mutate<T>(
+  path: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  body: unknown,
+  op: Omit<NewOp, 'path' | 'method' | 'body'>,
+): Promise<WriteResult> {
+  const full: QueuedOp = {
+    ...op,
+    path,
+    method,
+    body,
+    id: newOpId(),
+    createdAt: Date.now(),
+    attempts: 0,
+    nextAttemptAt: 0,
+  };
+  try {
+    await http<T>(path, {
+      method,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'X-Idempotency-Key': full.id },
+    });
+    return { queued: false };
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    const queued = await enqueuePrepared(full);
+    if (!queued) throw err;
+    return { queued: true };
+  }
 }
 
 export const api = {
@@ -175,7 +217,7 @@ export const api = {
   getConfig: () =>
     request<{ turnstile_site_key?: string }>('/api/config'),
 
-  listFoods: () => request<Food[]>('/api/foods'),
+  listFoods: () => readFoods(),
   getFood: (id: number) => request<Food>(`/api/foods/${id}`),
   createFood: (data: { name: string; categories: string[]; emoji?: string; notes?: string; target?: number }) =>
     request<Food>('/api/foods', { method: 'POST', body: JSON.stringify(data) }),
@@ -183,49 +225,82 @@ export const api = {
     request<Food>(`/api/foods/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFood: (id: number) => request<{ ok: boolean }>(`/api/foods/${id}`, { method: 'DELETE' }),
 
-  listCategories: () => request<Category[]>('/api/categories'),
+  listCategories: () => readWithCache<Category[]>('/api/categories'),
   createCategory: (name: string, emoji?: string) =>
     request<Category>('/api/categories', { method: 'POST', body: JSON.stringify({ name, emoji }) }),
   updateCategory: (id: number, data: { name?: string; emoji?: string; sort_order?: number }) =>
     request<Category>(`/api/categories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteCategory: (id: number) => request<{ ok: boolean }>(`/api/categories/${id}`, { method: 'DELETE' }),
 
+  // ── queueable mutations ──────────────────────────────────────────
+  // A tap recorded in a kitchen without signal is the whole point of the
+  // offline mode, so these six calls fall back to the persistent queue
+  // instead of failing.
   tryFood: (id: number, rating: number, note?: string, triedAt?: string) =>
-    request<Food>(`/api/foods/${id}/try`, {
-      method: 'POST',
-      body: JSON.stringify({ rating, note: note || '', tried_at: triedAt || '' }),
+    mutate<Food>(
+      `/api/foods/${id}/try`,
+      'POST',
+      { rating, note: note || '', tried_at: triedAt || '' },
+      { kind: 'try-food', foodId: id, rating, note: note || '', triedAt: triedAt || '' },
+    ),
+  tryMeal: (id: number, rating: number, note?: string, triedAt?: string, mealName?: string) =>
+    mutate<Meal>(
+      `/api/meals/${id}/try`,
+      'POST',
+      { rating, note: note || '', tried_at: triedAt || '' },
+      { kind: 'try-meal', mealId: id, mealName, rating, note: note || '', triedAt: triedAt || '' },
+    ),
+  updateLog: (foodId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string }, prev?: { rating?: number }) =>
+    mutate<Food>(`/api/foods/${foodId}/log/${logId}`, 'PUT', data, {
+      kind: 'log-update',
+      foodId,
+      logId,
+      rating: data.rating,
+      prevRating: prev?.rating,
+      note: data.note,
+      triedAt: data.tried_at,
+    }),
+  deleteLog: (foodId: number, logId: number, rating?: number) =>
+    mutate<Food>(`/api/foods/${foodId}/log/${logId}`, 'DELETE', undefined, {
+      kind: 'log-delete',
+      foodId,
+      logId,
+      rating,
+    }),
+  updateMealLog: (mealId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string }, prev?: { rating?: number }) =>
+    mutate<Meal>(`/api/meals/${mealId}/log/${logId}`, 'PUT', data, {
+      kind: 'meal-log-update',
+      mealId,
+      logId,
+      rating: data.rating,
+      prevRating: prev?.rating,
+      note: data.note,
+      triedAt: data.tried_at,
+    }),
+  deleteMealLog: (mealId: number, logId: number, rating?: number) =>
+    mutate<Meal>(`/api/meals/${mealId}/log/${logId}`, 'DELETE', undefined, {
+      kind: 'meal-log-delete',
+      mealId,
+      logId,
+      rating,
     }),
   untryFood: (id: number) => request<Food>(`/api/foods/${id}/untry`, { method: 'POST' }),
 
-  foodLog: (id: number) => request<LogEntry[]>(`/api/foods/${id}/log`),
-  recentLog: (limit = 50, offset = 0) =>
-    request<RecentLogEntry[]>(`/api/log?limit=${limit}&offset=${offset}`),
-  updateLog: (foodId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string }) =>
-    request<Food>(`/api/foods/${foodId}/log/${logId}`, { method: 'PUT', body: JSON.stringify(data) }),
-  deleteLog: (foodId: number, logId: number) =>
-    request<Food>(`/api/foods/${foodId}/log/${logId}`, { method: 'DELETE' }),
+  foodLog: (id: number) => readFoodLog(id),
+  recentLog: (limit = 50, offset = 0) => readRecentLog(limit, offset),
 
-  listMeals: () => request<Meal[]>('/api/meals'),
+  listMeals: () => readMeals(),
   getMeal: (id: number) => request<Meal>(`/api/meals/${id}`),
   createMeal: (data: { name: string; emoji?: string; notes?: string; target?: number; items: number[]; sub_meals?: number[] }) =>
     request<Meal>('/api/meals', { method: 'POST', body: JSON.stringify(data) }),
   updateMeal: (id: number, data: { name?: string; emoji?: string; notes?: string; target?: number; items?: number[]; sub_meals?: number[] }) =>
     request<Meal>(`/api/meals/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteMeal: (id: number) => request<{ ok: boolean }>(`/api/meals/${id}`, { method: 'DELETE' }),
-  tryMeal: (id: number, rating: number, note?: string, triedAt?: string) =>
-    request<Meal>(`/api/meals/${id}/try`, {
-      method: 'POST',
-      body: JSON.stringify({ rating, note: note || '', tried_at: triedAt || '' }),
-    }),
   untryMeal: (id: number) => request<Meal>(`/api/meals/${id}/untry`, { method: 'POST' }),
-  mealLog: (id: number) => request<LogEntry[]>(`/api/meals/${id}/log`),
-  updateMealLog: (mealId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string }) =>
-    request<Meal>(`/api/meals/${mealId}/log/${logId}`, { method: 'PUT', body: JSON.stringify(data) }),
-  deleteMealLog: (mealId: number, logId: number) =>
-    request<Meal>(`/api/meals/${mealId}/log/${logId}`, { method: 'DELETE' }),
+  mealLog: (id: number) => readMealLog(id),
 
-  ranking: () => request<RankingEntry[]>('/api/ranking'),
-  stats: () => request<Stats>('/api/stats'),
+  ranking: () => readRanking<RankingEntry[]>(),
+  stats: () => readStats(),
 };
 
 // ── Data helpers ──────────────────────────────────────────────────────
