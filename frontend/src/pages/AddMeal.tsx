@@ -87,7 +87,7 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
             class="input input-xl"
             value={name}
             onInput={(e) => setName((e.target as HTMLInputElement).value)}
-            placeholder="np. kasza z marchewką"
+            placeholder="np. gruszka, banan i jajko"
             ref={nameRef}
             autocapitalize="none"
             autoComplete="off"
@@ -97,8 +97,15 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
         </label>
 
         <div class="field">
-          <span class="field-label">Z czego składa się danie? (wybierz produkty)</span>
+          <span class="field-label">
+            Co zjadł w tym posiłku? Zaznacz <b>wszystkie</b> produkty
+            {items.length > 0 && <span class="meal-selected-count"> · wybrane: {items.length}</span>}
+          </span>
           <MealFoodPicker foods={foods} categories={categories} selected={items} onChange={setItems} onCreateFood={onCreateFood} />
+          <p class="cat-hint">
+            Np. gruszka + banan + jajko: tapnij każdy produkt na liście (✓), a potem nazwij posiłek.
+            Jedno <b>+1</b> na liście dań zapisze próbę każdemu z nich.
+          </p>
         </div>
 
         <div class="field">
@@ -110,10 +117,10 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
           </p>
         </div>
 
-        <div class="field">
-          <span class="field-label">Ikonka (opcjonalnie — domyślnie 🍲)</span>
+        <details class="field meal-icon-field">
+          <summary class="field-label">Ikonka (opcjonalnie — domyślnie 🍲)</summary>
           <EmojiField value={emoji} onChange={setEmoji} label="Ikonka dania" />
-        </div>
+        </details>
 
         <label class="field">
           <span class="field-label">Notatka (opcjonalnie)</span>

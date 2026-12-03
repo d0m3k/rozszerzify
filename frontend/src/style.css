@@ -1480,3 +1480,26 @@ html, body {
 
 .serving-note-inline { color: var(--text); }
 .serving-meta { margin: 0; font-size: 12px; color: var(--muted); }
+
+/* Head with the title on the left and its actions on the right; the subtitle
+   sits underneath at full width so it does not get squeezed into a column. */
+.page > .meals-head { align-items: flex-start; }
+.page > .meals-head > .page-title { flex: 1; min-width: 0; margin-top: 6px; }
+.meals-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-top: 6px;
+}
+.meals-head-actions .meals-new { margin-top: 0; }
+@media (max-width: 420px) {
+  .meals-head-actions .meals-new { padding: 9px 10px; font-size: 12px; }
+}
+/* The meal icon palette is optional — folded, so the form stays short. */
+.meal-icon-field > summary { cursor: pointer; list-style: none; }
+.meal-icon-field > summary::-webkit-details-marker { display: none; }
+.meal-icon-field > summary::after { content: ' ▾'; color: var(--muted); font-weight: 700; }
+.meal-icon-field[open] > summary::after { content: ' ▴'; }
+.meal-selected-count { color: var(--teal-dark); }

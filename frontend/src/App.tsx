@@ -462,6 +462,11 @@ export function App() {
             onOpenDetail={(id) => go('detail', id)}
             onPlus={(f) => setSheetFor(f)}
             onNew={() => go('add')}
+            onNewMeal={() => {
+              setMealDraftName('');
+              setMealDraftFoods([]);
+              go('add-meal');
+            }}
             onRenameCategory={handleRenameCategory}
             onDeleteCategory={handleDeleteCategory}
           />
