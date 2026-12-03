@@ -46,6 +46,8 @@ export interface QueuedOp {
   prevRating?: number;
   note?: string;
   triedAt?: string;
+  /** Products of the serving after a "fix this serving" edit (meals only). */
+  items?: number[];
 }
 
 const RETRY_BASE_MS = 5_000;

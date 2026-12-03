@@ -14,16 +14,21 @@ interface Props {
   onCreateFood: (input: { name: string; category: string }) => Promise<Food>;
   /** Name carried over from search ("Złóż z tego nowe danie"). */
   prefillName?: string;
+  /**
+   * Products carried over from "zjedzone z czymś jeszcze": the form opens with
+   * the food already in the composition, so the parent only adds the second
+   * thing and saves one dish instead of logging a half-eaten serving.
+   */
+  prefillFoods?: number[];
 }
 
 const DEFAULT_TARGET = 15;
 
-export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreateFood, prefillName = '' }: Props) {
+export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreateFood, prefillName = '', prefillFoods = [] }: Props) {
   const [name, setName] = useState(prefillName);
   const [emoji, setEmoji] = useState('');
   const [notes, setNotes] = useState('');
-  const [target, setTarget] = useState(String(DEFAULT_TARGET));
-  const [items, setItems] = useState<number[]>([]);
+  const [items, setItems] = useState<number[]>(prefillFoods);
   const [subMeals, setSubMeals] = useState<number[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,7 +51,7 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
         name: n,
         emoji,
         notes,
-        target: Math.max(1, parseInt(target) || DEFAULT_TARGET),
+        target: DEFAULT_TARGET,
         items,
         sub_meals: subMeals,
       });
@@ -70,6 +75,12 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
       </div>
 
       <form class="card" onSubmit={submit}>
+        {prefillFoods.length > 0 && (
+          <p class="cat-hint meal-prefill-hint">
+            🍲 Pierwszy składnik jest już wybrany — dodaj drugi (np. kaszkę), nadaj daniu nazwę i
+            zapisz. Od teraz cały posiłek logujesz jednym tapnięciem.
+          </p>
+        )}
         <label class="field">
           <span class="field-label">Nazwa dania</span>
           <input
@@ -86,11 +97,6 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
         </label>
 
         <div class="field">
-          <span class="field-label">Ikonka (opcjonalnie — domyślnie 🍲)</span>
-          <EmojiField value={emoji} onChange={setEmoji} label="Ikonka dania" />
-        </div>
-
-        <div class="field">
           <span class="field-label">Z czego składa się danie? (wybierz produkty)</span>
           <MealFoodPicker foods={foods} categories={categories} selected={items} onChange={setItems} onCreateFood={onCreateFood} />
         </div>
@@ -104,10 +110,10 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
           </p>
         </div>
 
-        <label class="field">
-          <span class="field-label">Cel — po ilu próbach uznamy, że danie nie smakuje?</span>
-          <input class="input" type="number" min={1} max={100} value={target} onInput={(e) => setTarget((e.target as HTMLInputElement).value)} />
-        </label>
+        <div class="field">
+          <span class="field-label">Ikonka (opcjonalnie — domyślnie 🍲)</span>
+          <EmojiField value={emoji} onChange={setEmoji} label="Ikonka dania" />
+        </div>
 
         <label class="field">
           <span class="field-label">Notatka (opcjonalnie)</span>

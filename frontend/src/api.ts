@@ -5,7 +5,7 @@
 
 import { http, isOfflineError, errorMessage, ApiError, NetworkError } from './offline/http';
 import { enqueuePrepared, newOpId, type NewOp, type QueuedOp } from './offline/queue';
-import { readFoodLog, readFoods, readMealLog, readMeals, readRanking, readRecentLog, readStats, readWithCache } from './offline/reads';
+import { readFeed, readFoodLog, readFoods, readMealLog, readMeals, readRanking, readStats, readWithCache } from './offline/reads';
 
 export { ApiError, NetworkError, isOfflineError, errorMessage };
 
@@ -105,13 +105,56 @@ export interface LogEntry {
   pending?: boolean;
 }
 
-/** One try in the account-wide "Ostatnie próby" feed. */
-export interface RecentLogEntry extends LogEntry {
+/** One product recorded by a serving (a meal or a single product). */
+export interface ServingProduct {
   food_id: number;
-  food_name: string;
-  food_emoji: string;
+  name: string;
+  emoji: string;
   category: string;
-  categories: string[];
+}
+
+/** A meal eaten as part of this serving ("zupka na rosole"). */
+export interface ServingSubMeal {
+  meal_id: number;
+  name: string;
+  emoji: string;
+}
+
+/**
+ * One row of the "Ostatnie" tab: a whole serving, not a counted product. A
+ * meal eaten once is one row that unfolds into the products it recorded;
+ * a product offered on its own is a row too.
+ */
+export interface Serving {
+  kind: 'meal' | 'food';
+  /** rz_meal_log.id or rz_food_log.id (negative while queued on this phone). */
+  log_id: number;
+  tried_at: string;
+  rating: number;
+  note: string;
+
+  meal_id?: number;
+  meal_name?: string;
+  meal_emoji?: string;
+
+  food_id?: number;
+  food_name?: string;
+  food_emoji?: string;
+  category?: string;
+
+  products: ServingProduct[];
+  sub_meals: ServingSubMeal[];
+  /** Recorded on this phone only; waiting in the offline queue. */
+  pending?: boolean;
+}
+
+/** Edit of an already recorded serving (rating, note, when, products). */
+export interface ServingPatch {
+  rating: number;
+  note: string;
+  tried_at: string;
+  /** Products this serving counted (meals only). */
+  items?: number[];
 }
 
 export interface RankingEntry {
@@ -266,7 +309,7 @@ export const api = {
       logId,
       rating,
     }),
-  updateMealLog: (mealId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string }, prev?: { rating?: number }) =>
+  updateMealLog: (mealId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string; items?: number[] }, prev?: { rating?: number }) =>
     mutate<Meal>(`/api/meals/${mealId}/log/${logId}`, 'PUT', data, {
       kind: 'meal-log-update',
       mealId,
@@ -275,6 +318,7 @@ export const api = {
       prevRating: prev?.rating,
       note: data.note,
       triedAt: data.tried_at,
+      items: data.items,
     }),
   deleteMealLog: (mealId: number, logId: number, rating?: number) =>
     mutate<Meal>(`/api/meals/${mealId}/log/${logId}`, 'DELETE', undefined, {
@@ -285,7 +329,8 @@ export const api = {
     }),
 
   foodLog: (id: number) => readFoodLog(id),
-  recentLog: (limit = 50, offset = 0) => readRecentLog(limit, offset),
+  /** "Ostatnie": one row per serving (a whole meal or a single product). */
+  feed: (limit = 50, offset = 0) => readFeed(limit, offset),
 
   listMeals: () => readMeals(),
   createMeal: (data: { name: string; emoji?: string; notes?: string; target?: number; items: number[]; sub_meals?: number[] }) =>

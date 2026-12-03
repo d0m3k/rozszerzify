@@ -10,6 +10,7 @@ import {
   mealIcon,
   mealItemIcon,
   normalize,
+  ratingMeta,
   subMealIcon,
 } from '../api';
 
@@ -55,7 +56,9 @@ function MealRow({
           {more}
         </span>
       </div>
-      <span class="search-tries">{m.tries >= m.target ? '🎉' : `${m.tries}/${m.target}`}</span>
+      <span class="search-tries">
+        {m.last_rating > 0 ? ratingMeta(m.last_rating).emoji : ''}
+      </span>
       <button
         class="search-open"
         aria-label={`otwórz danie ${m.name}`}

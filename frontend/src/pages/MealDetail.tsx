@@ -12,7 +12,6 @@ import {
   mealIcon,
   mealItemIcon,
   mealStatus,
-  progressPct,
   ratingMeta,
   subMealIcon,
 } from '../api';
@@ -158,18 +157,12 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
             <div class="counter-center">
               <div class="counter-number">{meal.tries}</div>
               <div class="counter-label">
-                {meal.tries >= meal.target ? 'prób — cel osiągnięty! 🎉' : `prób z ${meal.target}`}
+                {meal.tries === 1 ? 'raz zjedzone' : 'razy zjedzone'}
               </div>
             </div>
             <button class="counter-btn counter-plus" onClick={onPlus} aria-label="dodaj próbę dania">
               <span class="counter-plus-label">+1</span>
             </button>
-          </div>
-          <div class="progress-track progress-lg">
-            <div
-              class={meal.tries >= meal.target ? 'progress-fill done' : 'progress-fill'}
-              style={{ width: `${progressPct(meal.tries, meal.target)}%` }}
-            />
           </div>
           <p class="detail-hint">
             +1 dla dania oznacza zjedzony posiłek: próba rośnie też u {meal.expanded_foods}{' '}
@@ -253,10 +246,6 @@ export function MealDetailPage({ meal, foods, meals, categories, onBack, onPlus,
             <span class="field-label">Ikonka dania</span>
             <EmojiField value={emoji} onChange={setEmoji} label="Ikonka dania" />
           </div>
-          <label class="field">
-            <span class="field-label">Cel (ile prób zanim uznamy, że danie nie smakuje)</span>
-            <input class="input" type="number" min={1} max={100} value={target} onInput={(e) => setTarget((e.target as HTMLInputElement).value)} />
-          </label>
           <label class="field">
             <span class="field-label">Notatki</span>
             <textarea class="input" rows={3} value={notes} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} placeholder="np. podawać z łyżeczki, ciepłe…" />

@@ -12,7 +12,7 @@
 // replaces every synthetic number with the real one. Deliberate shortcuts are
 // noted per case (mostly "last_* fields may lag until sync").
 
-import type { Food, LogEntry, Meal, RecentLogEntry, Stats } from '../api';
+import type { Food, LogEntry, Meal, Serving, Stats } from '../api';
 import type { QueuedOp } from './queue';
 
 const MEAL_WALK_DEPTH = 3; // mirrors mealWalkDepth in the Go handlers
@@ -380,50 +380,90 @@ export function applyPendingToMealLog(log: LogEntry[], mealId: number, ops: Queu
 }
 
 /**
- * The account-wide feed: queued taps are inserted as synthetic rows so
- * "Ostatnie próby" does not look empty while the queue drains.
+ * Every product of a meal after full expansion (direct items plus the items of
+ * component meals), which is what one +1 of that meal records. Used by the
+ * "Ostatnie" overlay to render a queued serving before it is sent.
  */
-export function applyPendingToRecent(
-  entries: RecentLogEntry[],
+export function expandMealProducts(meals: Meal[], mealId: number): Meal['items'] {
+  const byId = new Map(meals.map((m) => [m.id, m]));
+  const out: Meal['items'] = [];
+  const seen = new Set<number>();
+  const byFood = new Set<number>();
+  const walk = (id: number, depth: number) => {
+    if (depth > MEAL_WALK_DEPTH || seen.has(id)) return;
+    const m = byId.get(id);
+    if (!m) return;
+    seen.add(id);
+    for (const it of m.items) {
+      if (byFood.has(it.food_id)) continue;
+      byFood.add(it.food_id);
+      out.push(it);
+    }
+    for (const s of m.sub_meals) walk(s.meal_id, depth + 1);
+  };
+  walk(mealId, 0);
+  return out;
+}
+
+/**
+ * The "Ostatnie" feed: queued taps show up as whole servings right away, so
+ * the list does not look empty while the queue drains. Edits and deletions of
+ * already-sent servings are not projected — the server answers with the real
+ * row a moment later.
+ */
+export function applyPendingToFeed(
+  entries: Serving[],
   foods: Food[],
   meals: Meal[],
   ops: QueuedOp[],
-): RecentLogEntry[] {
+): Serving[] {
   if (ops.length === 0) return entries;
   const foodById = new Map(foods.map((f) => [f.id, f]));
-  const mealById = new Map(meals.map((m) => [m.id, m]));
-  const synthetic: RecentLogEntry[] = [];
-  const push = (foodId: number, rating: number, note: string, at: string, mealName?: string) => {
-    const f = foodById.get(foodId);
-    if (!f) return;
-    synthetic.push({
-      id: -(synthetic.length + 1),
-      note,
-      rating,
-      tried_at: at,
-      meal_log_id: null,
-      meal_name: mealName ?? '',
-      food_id: f.id,
-      food_name: f.name,
-      food_emoji: f.emoji,
-      category: f.category,
-      categories: f.categories ?? [f.category],
-      pending: true,
-    });
-  };
+  const synthetic: Serving[] = [];
 
-  for (const op of ops) {
+  ops.forEach((op, i) => {
     const at = op.triedAt ?? new Date(op.createdAt).toISOString();
     if (op.kind === 'try-food' && op.foodId !== undefined) {
-      push(op.foodId, op.rating ?? 3, op.note ?? '', at);
+      const f = foodById.get(op.foodId);
+      if (!f) return;
+      synthetic.push({
+        kind: 'food',
+        log_id: -(i + 1),
+        tried_at: at,
+        rating: op.rating ?? 3,
+        note: op.note ?? '',
+        food_id: f.id,
+        food_name: f.name,
+        food_emoji: f.emoji,
+        category: f.category,
+        products: [],
+        sub_meals: [],
+        pending: true,
+      });
     } else if (op.kind === 'try-meal' && op.mealId !== undefined) {
-      const meal = mealById.get(op.mealId);
-      for (const fid of expandMealFoodIds(meals, op.mealId)) {
-        push(fid, op.rating ?? 3, op.note ?? '', at, meal?.name);
-      }
+      const m = meals.find((x) => x.id === op.mealId);
+      if (!m) return;
+      synthetic.push({
+        kind: 'meal',
+        log_id: -(i + 1),
+        tried_at: at,
+        rating: op.rating ?? 3,
+        note: op.note ?? '',
+        meal_id: m.id,
+        meal_name: m.name,
+        meal_emoji: m.emoji,
+        products: expandMealProducts(meals, m.id).map((it) => ({
+          food_id: it.food_id,
+          name: it.name,
+          emoji: it.emoji,
+          category: it.category,
+        })),
+        sub_meals: m.sub_meals.map((s) => ({ meal_id: s.meal_id, name: s.name, emoji: s.emoji })),
+        pending: true,
+      });
     }
-  }
+  });
+
   if (synthetic.length === 0) return entries;
-  // Synthetic rows are already gone from the server feed, so no dedupe needed.
   return [...synthetic, ...entries].sort(byTriedAtDesc);
 }

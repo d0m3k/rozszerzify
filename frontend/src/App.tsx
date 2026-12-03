@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { loadAuth, clearAuth, saveAuth, AuthState } from './stores/auth';
-import { api, Category, Food, LogEntry, Meal, RankingEntry, Stats, errorMessage, mealItemIcon, normalize, subMealIcon } from './api';
+import { api, Category, Food, LogEntry, Meal, RankingEntry, Serving, ServingPatch, Stats, errorMessage, mealItemIcon, normalize, subMealIcon } from './api';
 import { initOffline, onFlushed, refreshPendingCount, retryNow } from './offline/queue';
 import { useOfflineStatus } from './offline/status';
 import { OfflineChip } from './components/OfflineChip';
@@ -65,6 +65,8 @@ export function App() {
   const [registerPrefill, setRegisterPrefill] = useState('');
   // Name typed in the global search that the user wants to turn into a meal.
   const [mealDraftName, setMealDraftName] = useState('');
+  // Product carried into the meal composer ("zjedzone z czymś jeszcze").
+  const [mealDraftFoods, setMealDraftFoods] = useState<number[]>([]);
   const toastTimer = useRef<number | null>(null);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -241,6 +243,54 @@ export function App() {
     } catch (err) {
       showToast(`Nie udało się usunąć: ${errorMessage(err)}`);
     }
+  }
+
+  // "Ostatnie" edits a recorded serving in place: rating, note, when it was
+  // eaten and — for a meal — which products it counted. Errors are rethrown so
+  // the inline editor can show the server's message.
+  async function handleSaveServing(serving: Serving, patch: ServingPatch): Promise<boolean> {
+    if (serving.kind === 'meal' && serving.meal_id) {
+      const res = await api.updateMealLog(
+        serving.meal_id,
+        serving.log_id,
+        { rating: patch.rating, note: patch.note, tried_at: patch.tried_at, items: patch.items },
+        { rating: serving.rating },
+      );
+      refresh();
+      showToast(res.queued ? '📴 Poprawka czeka na internet' : '✓ Poprawiono posiłek');
+      return true;
+    }
+    if (serving.kind === 'food' && serving.food_id) {
+      const res = await api.updateLog(
+        serving.food_id,
+        serving.log_id,
+        { rating: patch.rating, note: patch.note, tried_at: patch.tried_at },
+        { rating: serving.rating },
+      );
+      refresh();
+      showToast(res.queued ? '📴 Poprawka czeka na internet' : '✓ Poprawiono wpis');
+      return true;
+    }
+    return false;
+  }
+
+  // Removing a serving from "Ostatnie" reuses the product/meal undo paths, so
+  // the toast offers "Cofnij" exactly like the detail screens do.
+  async function handleDeleteServing(serving: Serving) {
+    const entry: LogEntry = {
+      id: serving.log_id,
+      note: serving.note,
+      rating: serving.rating,
+      tried_at: serving.tried_at,
+      meal_log_id: null,
+      meal_name: serving.kind === 'meal' ? serving.meal_name ?? '' : '',
+    };
+    if (serving.kind === 'meal' && serving.meal_id) {
+      await handleRemoveMealLog(serving.meal_id, entry);
+    } else if (serving.kind === 'food' && serving.food_id) {
+      await handleRemoveLog(serving.food_id, entry);
+    }
+    refresh();
   }
 
   // Removing one specific ✕ entry from the history log (undo offered).
@@ -421,8 +471,9 @@ export function App() {
             meals={meals}
             categories={categories}
             onOpenDetail={(id) => go('meal', id)}
+            onOpenFood={(id) => go('detail', id)}
             onPlus={(m) => setMealSheetFor(m)}
-            onNew={() => { setMealDraftName(''); go('add-meal'); }}
+            onNew={() => { setMealDraftName(''); setMealDraftFoods([]); go('add-meal'); }}
           />
         )}
         {page === 'add-meal' && (
@@ -430,10 +481,11 @@ export function App() {
             foods={foods}
             meals={meals}
             categories={categories}
-            onBack={() => go('meals')}
-            onAdded={() => { setMealDraftName(''); go('meals'); refresh(); showToast('➕ Dodano danie'); }}
+            onBack={() => { setMealDraftFoods([]); go('meals'); }}
+            onAdded={() => { setMealDraftName(''); setMealDraftFoods([]); go('meals'); refresh(); showToast('➕ Dodano danie'); }}
             onCreateFood={handleCreateFood}
             prefillName={mealDraftName}
+            prefillFoods={mealDraftFoods}
           />
         )}
         {page === 'meal' && selMeal && (
@@ -462,8 +514,13 @@ export function App() {
         {page === 'recent' && (
           <RecentPage
             tick={tick}
+            foods={foods}
             categories={categories}
-            onOpenDetail={(id) => go('detail', id)}
+            onOpenFood={(id) => go('detail', id)}
+            onOpenMeal={(id) => go('meal', id)}
+            onSaveServing={handleSaveServing}
+            onDeleteServing={handleDeleteServing}
+            onCreateFood={handleCreateFood}
           />
         )}
         {page === 'search' && (
@@ -497,6 +554,11 @@ export function App() {
             onRemoveLog={(entry) => handleRemoveLog(selFood.id, entry)}
             onSave={(patch) => handleSave(selFood.id, patch)}
             onCreateCategory={handleCreateCategory}
+            onCompose={() => {
+              setMealDraftName('');
+              setMealDraftFoods([selFood.id]);
+              go('add-meal');
+            }}
             onDelete={() => handleDelete(selFood.id)}
           />
         )}
@@ -534,6 +596,14 @@ export function App() {
           }
           onSelect={(r, note, triedAt) => handleTry(sheetFor.id, r, note, triedAt)}
           onClose={() => setSheetFor(null)}
+          onCompose={() => {
+            const id = sheetFor.id;
+            setSheetFor(null);
+            setMealDraftName('');
+            setMealDraftFoods([id]);
+            go('add-meal');
+          }}
+          composeLabel="🍲 Zjedzone z czymś jeszcze? Złóż z tego danie →"
         />
       )}
 
@@ -546,6 +616,12 @@ export function App() {
           ].join(' · ')}`}
           onSelect={(r, note, triedAt) => handleTryMeal(mealSheetFor, r, note, triedAt)}
           onClose={() => setMealSheetFor(null)}
+          onCompose={() => {
+            const id = mealSheetFor.id;
+            setMealSheetFor(null);
+            go('meal', id);
+          }}
+          composeLabel="✏️ Dorzucić składnik do tego dania? →"
         />
       )}
 

@@ -9,15 +9,15 @@
 // If the server answered (even with an error) the cache is NOT used: a 401 or
 // a 500 must stay visible, not be papered over with stale data.
 
-import type { Food, LogEntry, Meal, RecentLogEntry, Stats } from '../api';
+import type { Food, LogEntry, Meal, Serving, Stats } from '../api';
 import { idbGet, idbSet } from './idb';
 import { NetworkError, http } from './http';
 import {
+  applyPendingToFeed,
   applyPendingToFoodLog,
   applyPendingToFoods,
   applyPendingToMealLog,
   applyPendingToMeals,
-  applyPendingToRecent,
   applyPendingToStats,
 } from './overlay';
 import { pendingOps } from './queue';
@@ -125,14 +125,13 @@ export async function readMealLog(mealId: number): Promise<LogEntry[]> {
   return applyPendingToMealLog(data, mealId, ops);
 }
 
-export async function readRecentLog(limit: number, offset: number): Promise<RecentLogEntry[]> {
-  const { data, fromCache } = await readThrough<RecentLogEntry[]>(`/api/log?limit=${limit}&offset=${offset}`);
-  // Only the first page is overlaid: the synthetic rows belong at the top and
-  // would otherwise be duplicated on every "Pokaż starsze" page.
+/** "Ostatnie": servings (one row per meal / standalone product). */
+export async function readFeed(limit: number, offset: number): Promise<Serving[]> {
+  const { data, fromCache } = await readThrough<Serving[]>(`/api/feed?limit=${limit}&offset=${offset}`);
   if (!fromCache || offset > 0) return data;
   const ops = await pendingOps();
   if (ops.length === 0) return data;
-  return applyPendingToRecent(data, await cachedFoods(), await cachedMeals(), ops);
+  return applyPendingToFeed(data, await cachedFoods(), await cachedMeals(), ops);
 }
 
 /** Cache-backed read without an overlay (categories: labels for the icons). */

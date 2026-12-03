@@ -3,11 +3,12 @@
 export const NOTE_PRESETS = [
   'słoiczek',
   'papka',
+  'mus',
   'całe',
   'w kawałkach',
   'z kaszą',
+  'rano',
   'na obiad',
-  'na śniadanie',
 ];
 
 interface Props {

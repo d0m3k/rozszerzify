@@ -11,10 +11,12 @@ interface Props {
   onRemoveLog: (entry: LogEntry) => void;
   onSave: (patch: { emoji?: string; categories?: string[]; notes?: string; target?: number }) => Promise<boolean>;
   onCreateCategory: (name: string) => Promise<Category>;
+  /** Opens the meal composer with this food already in the composition. */
+  onCompose: () => void;
   onDelete: () => void;
 }
 
-export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, onSave, onCreateCategory, onDelete }: Props) {
+export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, onSave, onCreateCategory, onCompose, onDelete }: Props) {
   const st = foodStatus(food);
   const [log, setLog] = useState<LogEntry[] | null>(null);
   const [cats, setCats] = useState(foodCategories(food));
@@ -153,6 +155,9 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
                 : `Jeszcze ${food.target - food.tries} prób do celu. Małe zwycięstwa codziennie! 💪`}
             </p>
           )}
+          <button class="link-btn food-compose" onClick={onCompose}>
+            🍲 Zjedzone z czymś jeszcze? Złóż z tego danie →
+          </button>
         </div>
 
         {food.rating_count > 0 && (

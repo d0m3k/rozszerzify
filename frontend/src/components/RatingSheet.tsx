@@ -9,9 +9,16 @@ interface Props {
   /** triedAt is an RFC3339 timestamp, or undefined for "just now". */
   onSelect: (rating: number, note: string, triedAt?: string) => void;
   onClose: () => void;
+  /**
+   * "Zjedzone z czymś jeszcze": opens the meal composer with this food in the
+   * composition, so a serving of two things is logged as one dish instead of
+   * one product with a half-truth.
+   */
+  onCompose?: () => void;
+  composeLabel?: string;
 }
 
-export function RatingSheet({ foodName, subtitle, onSelect, onClose }: Props) {
+export function RatingSheet({ foodName, subtitle, onSelect, onClose, onCompose, composeLabel }: Props) {
   const [note, setNote] = useState('');
   const [when, setWhen] = useState(() => localInputValue(new Date()));
   const [editWhen, setEditWhen] = useState(false);
@@ -62,6 +69,11 @@ export function RatingSheet({ foodName, subtitle, onSelect, onClose }: Props) {
             />
           )}
         </div>
+        {onCompose && (
+          <button class="link-btn sheet-compose" onClick={onCompose}>
+            {composeLabel ?? '🍲 Zjedzone z czymś jeszcze? Złóż z tego danie →'}
+          </button>
+        )}
         <div class="rating-grid">
           {RATINGS.map((r) => (
             <button
