@@ -19,13 +19,20 @@ co mu najbardziej podchodzi.
 - **+1 po każdym posiłku** — duży przycisk, zero klikania w menu
 - **Ocena próby 1–4**: 😖 nie smakuje · 😐 zjada, ale niechętnie · 🙂 smakuje · 🤩 bardzo smakuje
 - **Cel prób** (domyślnie 15) — pasek postępu na każdym produkcie
-- **🍲 Dania (posiłki)** — danie to zestaw istniejących produktów (np. „kasza
-  z marchewką”); jedno tapnięcie **+1** przy daniu zwiększa licznik dania
-  **i każdego produktu w składzie**, a historia produktu oznacza próbę jako
-  „🍲 próba z dania «…»”. Skład dania widać na liście dań, w szczegółach oraz
-  na karcie produktu („składnik dań: …”). Brakującego produktu nie trzeba
-  dodawać osobno: w pickerze składu jest **„＋ Nowy produkt”** (nazwa + kategoria),
-  który od razu trafia na listę i do składu — formularz dania zostaje wypełniony
+- **🍲 Dania (posiłki)** — danie to zestaw istniejących produktów (np. „słoiczek
+  dynia-marchewka-ziemniak + kasza manna”); jedno tapnięcie **+1** przy daniu
+  zwiększa licznik dania **i każdego produktu w składzie**, a historia produktu
+  oznacza próbę jako „🍲 próba z dania «…»”. Lista dań to **jedna linia na
+  danie** (nazwa + ostatnia minka); skład rozwija się tapnięciem w nazwę, a
+  licznik prób i pasek celu zniknęły z tej listy — danie je się w całości, nie
+  „na próby”. Skład widać też w szczegółach dania oraz na karcie produktu
+  („składnik dań: …”). Brakującego produktu nie trzeba dodawać osobno: w
+  pickerze składu jest **„＋ Nowy produkt”** (nazwa + kategoria), który od razu
+  trafia na listę i do składu — formularz dania zostaje wypełniony
+- **🍲 „Zjedzone z czymś jeszcze?”** — arkusz oceny ma link, który otwiera
+  formularz nowego dania z **tym produktem już w składzie**: dorzucasz drugą
+  rzecz (np. kaszkę), nazywasz posiłek i od tej pory logujesz go jednym
+  tapnięciem — zamiast zapisywać pół prawdy („sam słoiczek”)
 - **➕ Dodanie produktu bez próby** — „＋ Nowy produkt” na liście jedzenia oraz
   link w wyszukiwaniu prowadzą do pełnego formularza, więc dodanie produktu nie
   wymaga zapisania żadnej próby
@@ -47,9 +54,14 @@ co mu najbardziej podchodzi.
   produkty nigdy niepróbowane w zwijanej sekcji na górze, a pod nią wszystkie
   już próbowane od **najdawniejszej ostatniej próby** (z podpisem „7 dni temu”),
   więc najwyżej stoją te, o których łatwo zapomnieć
-- **🕒 Ostatnie próby** — jeden wspólny dziennik wszystkich produktów:
-  pogrupowany po dniach, z godziną, oceną i notatką; tapnięcie wpisu otwiera
-  dany produkt (a starsze wpisy doładowują się „Pokaż starsze”)
+- **🕒 Ostatnie** — dziennik **posiłków**, nie produktów: jedno zjedzone danie
+  = jedna linia z nazwą („słoiczek dynia-marchewka-ziemniak + kasza manna”),
+  oceną, godziną i notatką; pod nagłówkiem dnia widać, ile posiłków i produktów
+  się w nim policzyło. Tapnięcie linii rozwija produkty (każdy otwiera swoją
+  kartę), a **✏️ Popraw posiłek** pozwala zmienić ocenę, notatkę, godzinę
+  **i skład tego jednego posiłku** („zapomniałam o kaszce”) — liczniki produktów
+  poprawiają się razem z nim, przepis dania zostaje bez zmian. Starsze wpisy
+  doładowują się „Pokaż starsze”
 - **🕒 Data próby do ustawienia** — przy zapisie próby można cofnąć się w czasie
   („zjadł to wczoraj na kolację”), domyślnie *teraz*; kolejność historii i
   „ostatniej próby” liczy się po dacie zjedzenia, nie po dacie wpisania
@@ -193,7 +205,8 @@ Backend słucha na `127.0.0.1:8081` (8080 zajmuje rybaspotting).
 | POST | `/api/foods/{id}/try` | `{rating: 1–4, note?, tried_at?}` — zarejestruj próbę (`tried_at` = RFC3339, domyślnie teraz; nie z przyszłości); opcjonalny `X-Idempotency-Key` |
 | POST | `/api/foods/{id}/untry` | cofnij ostatnią próbę (pomyłka) |
 | GET | `/api/foods/{id}/log` | historia prób (każda próba ma `meal_log_id`/`meal_name`, gdy pochodzi z dania) |
-| GET | `/api/log` | wspólny dziennik prób wszystkich produktów (`?limit=` 1–200, domyślnie 50; `?offset=`) |
+| GET | `/api/log` | wspólny dziennik prób wszystkich produktów (`?limit=` 1–200, domyślnie 50; `?offset=`) — starszy widok, zostaje dla zgodności |
+| GET | `/api/feed` | dziennik **posiłków** („Ostatnie”): jeden wiersz na zjedzone danie (z listą `products[]` i `sub_meals[]`) albo na pojedynczy produkt (`kind`: `meal`/`food`); `?limit=` 1–200, domyślnie 50, `?offset=` |
 | PUT | `/api/foods/{id}/log/{logId}` | popraw zapisaną próbę (`{rating?, note?, tried_at?}`; bez powiadomień) |
 | GET | `/api/meals` | lista dań z pełnym składem (`items[]`, `sub_meals[]`) i agregatami ocen |
 | POST | `/api/meals` | nowe danie (`{name, emoji?, notes?, target?, items: [food_id, …], sub_meals?: [meal_id, …]}`) |
@@ -201,6 +214,6 @@ Backend słucha na `127.0.0.1:8081` (8080 zajmuje rybaspotting).
 | POST | `/api/meals/{id}/try` | `{rating: 1–4, note?, tried_at?}` — zjedzone danie: +1 dla dania, dań-składników i każdego (unikalnego) produktu; opcjonalny `X-Idempotency-Key` |
 | POST | `/api/meals/{id}/untry` | cofnij ostatnie samodzielne zjedzone danie (razem z próbami składników) |
 | GET | `/api/meals/{id}/log` | historia zjedzonych dań (`parent_meal` przy próbie będącej częścią większego posiłku) |
-| PUT/DELETE | `/api/meals/{id}/log/{logId}` | popraw / usuń zdarzenie dania (usunięcie odbija się na próbach produktów i dań-składników; próby-składniki trzeba usunąć razem z całym posiłkiem) |
+| PUT/DELETE | `/api/meals/{id}/log/{logId}` | popraw / usuń zdarzenie dania (usunięcie odbija się na próbach produktów i dań-składników; próby-składniki trzeba usunąć razem z całym posiłkiem). `PUT` przyjmuje też `items: [food_id…]` — podmienia **produkty zapisane w tym posiłku** (dodane dostają +1, usunięte −1, licznik i „ostatnia próba” przeliczają się same); nie działa na próbach-składnikach większego posiłku |
 | GET | `/api/ranking` | produkty wg średniej oceny |
 | GET | `/api/stats` | liczniki: dzień od startu, produkty, cele |

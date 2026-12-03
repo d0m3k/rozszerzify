@@ -79,6 +79,7 @@ func main() {
 	foodH := &handlers.FoodHandler{DB: conn, Cfg: cfg}
 	catH := &handlers.CategoryHandler{DB: conn}
 	mealH := &handlers.MealHandler{DB: conn}
+	feedH := &handlers.FeedHandler{DB: conn}
 
 	r := chi.NewRouter()
 	r.Use(chimw.Logger)
@@ -109,6 +110,8 @@ func main() {
 
 			// Account-wide feed of tries across every food ("Ostatnie próby").
 			r.Get("/log", foodH.RecentLog)
+			// Same history, but grouped by serving: one row per meal.
+			r.Get("/feed", feedH.List)
 
 			r.Get("/categories", catH.List)
 			r.Post("/categories", catH.Create)

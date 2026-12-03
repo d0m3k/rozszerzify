@@ -1174,6 +1174,115 @@ type updateMealLogRequest struct {
 	Rating  *int    `json:"rating"`
 	Note    *string `json:"note"`
 	TriedAt string  `json:"tried_at"`
+	// Items replaces the products this serving counted ("I logged the jar but
+	// forgot the porridge"). Empty slice = the serving recorded no products.
+	Items *[]int `json:"items"`
+}
+
+// replaceServingProducts rewrites which products one recorded serving counted.
+// Product tries and the per-product counters move together: removed products
+// lose one try, added ones gain one, everything else is left alone. The meal
+// definition is untouched — this is history, not the recipe.
+func replaceServingProducts(tx *sql.Tx, uid, logID, mealID int, want []int, rating int, note string, ts time.Time) error {
+	rows, err := tx.Query(`SELECT DISTINCT food_id FROM rz_food_log WHERE meal_log_id = $1`, logID)
+	if err != nil {
+		return err
+	}
+	cur := map[int]bool{}
+	curIDs := []int{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		if !cur[id] {
+			cur[id] = true
+			curIDs = append(curIDs, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	wanted := map[int]bool{}
+	for _, id := range want {
+		wanted[id] = true
+	}
+	if len(wanted) == 0 {
+		return compositionError{"a serving needs at least one product"}
+	}
+	if len(wanted) > 0 {
+		var count int
+		if err := tx.QueryRow(
+			`SELECT COUNT(*)::int FROM rz_foods WHERE user_id = $1 AND id = ANY($2)`,
+			uid, pq.Array(want),
+		).Scan(&count); err != nil {
+			return err
+		}
+		if count != len(wanted) {
+			return compositionError{"items must be existing foods"}
+		}
+	}
+
+	removed := []int{}
+	for _, id := range curIDs {
+		if !wanted[id] {
+			removed = append(removed, id)
+		}
+	}
+	added := []int{}
+	for _, id := range want {
+		if !cur[id] {
+			added = append(added, id)
+		}
+	}
+
+	if len(removed) > 0 {
+		if _, err := tx.Exec(
+			`DELETE FROM rz_food_log WHERE meal_log_id = $1 AND food_id = ANY($2)`,
+			logID, pq.Array(removed),
+		); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(
+			`UPDATE rz_foods f
+			 SET tries = GREATEST(f.tries - 1, 0),
+			     last_tried_at = (SELECT MAX(tried_at) FROM rz_food_log l WHERE l.food_id = f.id),
+			     updated_at = NOW()
+			 WHERE f.user_id = $1 AND f.id = ANY($2)`,
+			uid, pq.Array(removed),
+		); err != nil {
+			return err
+		}
+	}
+
+	if len(added) > 0 {
+		var mealName string
+		if err := tx.QueryRow(`SELECT name FROM rz_meals WHERE id = $1`, mealID).Scan(&mealName); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO rz_food_log (food_id, user_id, note, rating, tried_at, meal_log_id, meal_name)
+			 SELECT f.id, $1, $2, $3, $4, $5, $6
+			 FROM rz_foods f WHERE f.user_id = $1 AND f.id = ANY($7)`,
+			uid, note, rating, ts, logID, mealName, pq.Array(added),
+		); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(
+			`UPDATE rz_foods f
+			 SET tries = f.tries + 1,
+			     last_tried_at = GREATEST(f.last_tried_at, $3::timestamptz),
+			     updated_at = NOW()
+			 WHERE f.user_id = $1 AND f.id = ANY($2)`,
+			uid, pq.Array(added), ts,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpdateLog edits one meal event and mirrors the change onto the ingredient
@@ -1239,7 +1348,8 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 	if triedAt != nil {
 		sets = append(sets, "tried_at = "+arg(*triedAt))
 	}
-	if len(sets) == 0 {
+	// Products alone are a valid edit ("zapomniałam o kaszce").
+	if len(sets) == 0 && req.Items == nil {
 		writeErr(w, http.StatusBadRequest, "nothing to update")
 		return
 	}
@@ -1253,12 +1363,17 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 
 	var mealIDOfEntry int
 	var parentLogID *int
+	// Current values: the serving edit may change only the products, and the
+	// tries it inserts have to carry this event's rating/note/time.
+	var curRating int
+	var curNote string
+	var curTriedAt time.Time
 	err = tx.QueryRow(
-		`SELECT l.meal_id, l.parent_log_id FROM rz_meal_log l
+		`SELECT l.meal_id, l.parent_log_id, l.rating, l.note, l.tried_at FROM rz_meal_log l
 		 JOIN rz_meals m ON m.id = l.meal_id
 		 WHERE l.id = $1 AND m.user_id = $2`,
 		logID, uid,
-	).Scan(&mealIDOfEntry, &parentLogID)
+	).Scan(&mealIDOfEntry, &parentLogID, &curRating, &curNote, &curTriedAt)
 	if err == sql.ErrNoRows {
 		writeErr(w, http.StatusNotFound, "entry not found")
 		return
@@ -1271,14 +1386,32 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	args = append(args, logID)
-	if _, err := tx.Exec(
-		"UPDATE rz_meal_log SET "+strings.Join(sets, ", ")+" WHERE id = $"+strconv.Itoa(len(args)),
-		args...,
-	); err != nil {
-		log.Printf("[MEALS] update log: %v", err)
-		writeErr(w, http.StatusInternalServerError, "internal error")
+	// Effective values of this serving after the edit.
+	effRating, effNote, effTriedAt := curRating, curNote, curTriedAt
+	if req.Rating != nil {
+		effRating = *req.Rating
+	}
+	if req.Note != nil {
+		effNote = strings.TrimSpace(*req.Note)
+	}
+	if triedAt != nil {
+		effTriedAt = *triedAt
+	}
+	if req.Items != nil && parentLogID != nil {
+		writeErr(w, http.StatusBadRequest, "this try is part of a bigger serving — edit that serving instead")
 		return
+	}
+
+	args = append(args, logID)
+	if len(sets) > 0 {
+		if _, err := tx.Exec(
+			"UPDATE rz_meal_log SET "+strings.Join(sets, ", ")+" WHERE id = $"+strconv.Itoa(len(args)),
+			args...,
+		); err != nil {
+			log.Printf("[MEALS] update log: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
 	}
 
 	// A component-meal event only exists inside its parent serving: editing it
@@ -1302,22 +1435,24 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 		}
 		margs = append(margs, logID)
 		where := " WHERE meal_log_id = $" + strconv.Itoa(len(margs))
-		if _, err := tx.Exec(
-			"UPDATE rz_food_log SET "+strings.Join(mirror, ", ")+where,
-			margs...,
-		); err != nil {
-			log.Printf("[MEALS] update linked food logs: %v", err)
-			writeErr(w, http.StatusInternalServerError, "internal error")
-			return
-		}
-		// ... and onto the component-meal events of this serving.
-		if _, err := tx.Exec(
-			"UPDATE rz_meal_log SET "+strings.Join(mirror, ", ")+" WHERE parent_log_id = $"+strconv.Itoa(len(margs)),
-			margs...,
-		); err != nil {
-			log.Printf("[MEALS] update component meal logs: %v", err)
-			writeErr(w, http.StatusInternalServerError, "internal error")
-			return
+		if len(mirror) > 0 {
+			if _, err := tx.Exec(
+				"UPDATE rz_food_log SET "+strings.Join(mirror, ", ")+where,
+				margs...,
+			); err != nil {
+				log.Printf("[MEALS] update linked food logs: %v", err)
+				writeErr(w, http.StatusInternalServerError, "internal error")
+				return
+			}
+			// ... and onto the component-meal events of this serving.
+			if _, err := tx.Exec(
+				"UPDATE rz_meal_log SET "+strings.Join(mirror, ", ")+" WHERE parent_log_id = $"+strconv.Itoa(len(margs)),
+				margs...,
+			); err != nil {
+				log.Printf("[MEALS] update component meal logs: %v", err)
+				writeErr(w, http.StatusInternalServerError, "internal error")
+				return
+			}
 		}
 
 		if triedAt != nil {
@@ -1332,6 +1467,15 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusInternalServerError, "internal error")
 				return
 			}
+		}
+	}
+
+	// The products this serving counted are history too: fixing them here is
+	// how "I logged the jar but forgot the porridge" gets repaired.
+	if req.Items != nil {
+		if err := replaceServingProducts(tx, uid, logID, mealIDOfEntry, mealItems(*req.Items), effRating, effNote, effTriedAt); err != nil {
+			writeCompositionErr(w, err, "update serving products")
+			return
 		}
 	}
 
