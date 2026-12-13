@@ -61,7 +61,7 @@ function iconOf(s: Serving, cats: Category[]): string {
 
 /** Products a serving recorded, plus the meals it was made of. */
 function productCount(s: Serving): number {
-  return s.kind === 'meal' ? Math.max(s.products.length, 1) : 1;
+  return s.kind === 'meal' ? Math.max(s.products.length + (s.extras?.length ?? 0), 1) : 1;
 }
 
 interface Draft {
@@ -69,6 +69,7 @@ interface Draft {
   note: string;
   when: string;
   items: number[];
+  extras: number[];
 }
 
 export function RecentPage({
@@ -91,7 +92,7 @@ export function RecentPage({
   const keyOf = (s: Serving) => `${s.kind}-${s.log_id}`;
   const [open, setOpen] = useState<string[]>([]);
   const [editId, setEditId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft>({ rating: 3, note: '', when: '', items: [] });
+  const [draft, setDraft] = useState<Draft>({ rating: 3, note: '', when: '', items: [], extras: [] });
   const [editError, setEditError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -148,6 +149,7 @@ export function RecentPage({
       note: s.note,
       when: localInputValue(new Date(s.tried_at)),
       items: s.products.map((p) => p.food_id),
+      extras: (s.extras ?? []).map((p) => p.food_id),
     });
   }
 
@@ -159,7 +161,7 @@ export function RecentPage({
       rating: draft.rating,
       note: draft.note,
       tried_at: Number.isNaN(when.getTime()) ? s.tried_at : when.toISOString(),
-      ...(s.kind === 'meal' ? { items: draft.items } : {}),
+      ...(s.kind === 'meal' ? { items: draft.items, extras: draft.extras } : {}),
     };
     try {
       const ok = await onSaveServing(s, patch);
@@ -221,6 +223,7 @@ export function RecentPage({
                 const isOpen = open.includes(keyOf(s));
                 const isEditing = editId === keyOf(s);
                 const meta = ratingMeta(s.rating);
+                const extras = s.extras ?? [];
                 const counts = `${s.products.length} ${plural(s.products.length, 'produkt', 'produkty', 'produktów')}${
                   s.sub_meals.length > 0
                     ? ` · ${s.sub_meals.length} ${plural(s.sub_meals.length, 'danie-składnik', 'dania-składniki', 'dań-składników')}`
@@ -250,6 +253,11 @@ export function RecentPage({
                         </span>
                       </span>
                       <span class="serving-right">
+                        {extras.length > 0 && (
+                          <span class="serving-extra-badge" title="podane z (dodatki)">
+                            🍯 {extras.length}
+                          </span>
+                        )}
                         <span class="serving-rating" title={meta.label}>{meta.emoji}</span>
                         <span class="serving-time">{timeOf(s.tried_at)}</span>
                         <span class="serving-chevron" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
@@ -301,8 +309,31 @@ export function RecentPage({
                           </div>
                         )}
 
-                        {s.products.length === 0 && s.sub_meals.length === 0 && (
+                        {s.products.length === 0 && s.sub_meals.length === 0 && extras.length === 0 && (
                           <p class="muted">Ten posiłek nie ma zapisanych produktów.</p>
+                        )}
+
+                        {extras.length > 0 && (
+                          <div class="serving-extras">
+                            <span class="serving-extras-label">🍯 Podane z:</span>
+                            <div class="serving-products">
+                              {extras.map((p) => (
+                                <button
+                                  class="serving-product serving-product-extra"
+                                  key={`extra-${p.food_id}`}
+                                  onClick={() => onOpenFood(p.food_id)}
+                                  title={`Otwórz ${p.name}`}
+                                >
+                                  <span class="serving-product-emoji">
+                                    {p.emoji || foodEmoji(p.name, p.category, categories)}
+                                  </span>
+                                  <span class="serving-product-name">{p.name}</span>
+                                  <span class="serving-extra-tag">dodatek</span>
+                                  <span class="serving-product-go">›</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         )}
 
                         {!isEditing && (
@@ -360,25 +391,54 @@ export function RecentPage({
                             </div>
 
                             {s.kind === 'meal' && (
-                              <div class="serving-edit-items">
-                                <span class="field-label">Co było w tym posiłku (produkty)</span>
-                                <MealFoodPicker
-                                  foods={foods}
-                                  categories={categories}
-                                  selected={draft.items}
-                                  onChange={(items) => setDraft({ ...draft, items })}
-                                  onCreateFood={onCreateFood}
-                                />
-                                <p class="cat-hint">
-                                  Zmiana tutaj koryguje <b>ten jeden posiłek</b> (np. „zapomniałam o
-                                  kaszce”) — przepis dania zostaje bez zmian.
-                                </p>
-                              </div>
+                              <>
+                                <div class="serving-edit-items">
+                                  <span class="field-label">Produkty tego posiłku</span>
+                                  <MealFoodPicker
+                                    foods={foods}
+                                    categories={categories}
+                                    selected={draft.items}
+                                    onChange={(items) =>
+                                      setDraft({
+                                        ...draft,
+                                        items,
+                                        extras: draft.extras.filter((id) => !items.includes(id)),
+                                      })
+                                    }
+                                    onCreateFood={onCreateFood}
+                                  />
+                                  <p class="cat-hint">
+                                    Zmiana tutaj koryguje <b>ten jeden posiłek</b> (np. „zapomniałam o
+                                    kaszce”) — przepis dania zostaje bez zmian.
+                                  </p>
+                                </div>
+
+                                <div class="serving-edit-items">
+                                  <span class="field-label">🍯 Podane z czymś jeszcze (dodatki)</span>
+                                  <MealFoodPicker
+                                    foods={foods}
+                                    categories={categories}
+                                    selected={draft.extras}
+                                    onChange={(extras) =>
+                                      setDraft({
+                                        ...draft,
+                                        extras,
+                                        items: draft.items.filter((id) => !extras.includes(id)),
+                                      })
+                                    }
+                                    onCreateFood={onCreateFood}
+                                  />
+                                  <p class="cat-hint">
+                                    Dodatek dostaje próbę tylko w tym jednym posiłku — nie wchodzi do
+                                    przepisu dania i nie tworzy nowej kombinacji.
+                                  </p>
+                                </div>
+                              </>
                             )}
 
                             {editError && <div class="form-error">{editError}</div>}
                             <div class="log-edit-actions">
-                              <button class="btn-primary" onClick={() => save(s)} disabled={busy || (s.kind === 'meal' && draft.items.length === 0)}>
+                              <button class="btn-primary" onClick={() => save(s)} disabled={busy || (s.kind === 'meal' && draft.items.length === 0 && draft.extras.length === 0)}>
                                 {busy ? 'Zapisywanie…' : 'Zapisz'}
                               </button>
                               <button class="btn-ghost" onClick={() => setEditId(null)}>

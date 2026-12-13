@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { loadAuth, clearAuth, saveAuth, AuthState } from './stores/auth';
 import { api, Category, Food, LogEntry, Meal, RankingEntry, Serving, ServingPatch, Stats, errorMessage, mealItemIcon, normalize, subMealIcon } from './api';
 import { initOffline, onFlushed, refreshPendingCount, retryNow } from './offline/queue';
+import { expandMealProducts } from './offline/overlay';
 import { useOfflineStatus } from './offline/status';
 import { OfflineChip } from './components/OfflineChip';
 import { LoginPage } from './pages/Login';
@@ -185,9 +186,9 @@ export function App() {
     }
   }
 
-  async function handleTryMeal(meal: Meal, rating: number, note?: string, triedAt?: string) {
+  async function handleTryMeal(meal: Meal, rating: number, note?: string, triedAt?: string, extras: number[] = []) {
     try {
-      const res = await api.tryMeal(meal.id, rating, note, triedAt, meal.name);
+      const res = await api.tryMeal(meal.id, rating, note, triedAt, meal.name, extras);
       if (res.queued) {
         showToast('📴 Zapisane offline — wyślę, gdy wróci internet', { duration: 4000 });
       } else {
@@ -195,6 +196,9 @@ export function App() {
           `${meal.expanded_foods} ${meal.expanded_foods === 1 ? 'produkt' : 'produkty'}`,
           ...(meal.expanded_meals > 0
             ? [`${meal.expanded_meals} ${meal.expanded_meals === 1 ? 'danie-składnik' : 'dania-składniki'}`]
+            : []),
+          ...(extras.length > 0
+            ? [`${extras.length} ${extras.length === 1 ? 'dodatek' : 'dodatki'}`]
             : []),
         ];
         showToast(`✓ ${meal.name} — +1 danie i ${parts.join(' + ')}`);
@@ -253,7 +257,7 @@ export function App() {
       const res = await api.updateMealLog(
         serving.meal_id,
         serving.log_id,
-        { rating: patch.rating, note: patch.note, tried_at: patch.tried_at, items: patch.items },
+        { rating: patch.rating, note: patch.note, tried_at: patch.tried_at, items: patch.items, extras: patch.extras },
         { rating: serving.rating },
       );
       refresh();
@@ -593,6 +597,7 @@ export function App() {
 
       {sheetFor && (
         <RatingSheet
+          key={`food-${sheetFor.id}`}
           foodName={sheetFor.name}
           subtitle={
             sheetFor.meal_names.length > 0
@@ -614,12 +619,18 @@ export function App() {
 
       {mealSheetFor && (
         <RatingSheet
+          key={`meal-${mealSheetFor.id}`}
           foodName={mealSheetFor.name}
           subtitle={`🍲 danie z: ${[
             ...mealSheetFor.items.map((it) => `${mealItemIcon(it, categories)} ${it.name}`),
             ...mealSheetFor.sub_meals.map((sm) => `${subMealIcon(sm)} ${sm.name}`),
           ].join(' · ')}`}
-          onSelect={(r, note, triedAt) => handleTryMeal(mealSheetFor, r, note, triedAt)}
+          foods={foods.filter(
+            (f) => !expandMealProducts(meals, mealSheetFor.id).some((it) => it.food_id === f.id),
+          )}
+          categories={categories}
+          onCreateFood={handleCreateFood}
+          onSelect={(r, note, triedAt, extras) => handleTryMeal(mealSheetFor, r, note, triedAt, extras)}
           onClose={() => setMealSheetFor(null)}
           onCompose={() => {
             const id = mealSheetFor.id;

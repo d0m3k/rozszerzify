@@ -29,10 +29,21 @@ co mu najbardziej podchodzi.
   („składnik dań: …”). Brakującego produktu nie trzeba dodawać osobno: w
   pickerze składu jest **„＋ Nowy produkt”** (nazwa + kategoria), który od razu
   trafia na listę i do składu — formularz dania zostaje wypełniony
+- **🍯 „Podane z czymś jeszcze?” (dodatki do jednego posiłku)** — arkusz
+  oceny dania ma rozwijany wybór produktów: kaszka z bananem podana z masłem
+  orzechowym i owocami to **jeden wpis** — danie + dodatki. Dodatki dostają
+  własną próbę (licznik i „ostatnia próba”), pokazują się pod daniem w
+  „Ostatnie” z etykietą **dodatek**, a historia produktu mówi „🍯 podane z
+  daniem «…»”. **Nie zmieniają przepisu dania** i nie tworzą nowej kombinacji:
+  kolejne podanie tej samej kaszki z innymi dodatkami to znów jedna linia bez
+  nowego dania. Ten sam produkt (np. banan będący składnikiem i dodatkiem)
+  liczy się raz. Dodatki można też dorzucić/odjąć później przez **✏️ Popraw
+  posiłek** w „Ostatnie”
 - **🍲 „Zjedzone z czymś jeszcze?”** — arkusz oceny ma link, który otwiera
   formularz nowego dania z **tym produktem już w składzie**: dorzucasz drugą
   rzecz (np. kaszkę), nazywasz posiłek i od tej pory logujesz go jednym
-  tapnięciem — zamiast zapisywać pół prawdy („sam słoiczek”)
+  tapnięciem — zamiast zapisywać pół prawdy („sam słoiczek”). Gdy nie chcesz
+  nowego dania, użyj dodatków opisanych wyżej
 - **➕ Dodanie produktu bez próby** — „＋ Nowy produkt” na liście jedzenia oraz
   link w wyszukiwaniu prowadzą do pełnego formularza, więc dodanie produktu nie
   wymaga zapisania żadnej próby
@@ -58,10 +69,12 @@ co mu najbardziej podchodzi.
   = jedna linia z nazwą („słoiczek dynia-marchewka-ziemniak + kasza manna”),
   oceną, godziną i notatką; pod nagłówkiem dnia widać, ile posiłków i produktów
   się w nim policzyło. Tapnięcie linii rozwija produkty (każdy otwiera swoją
-  kartę), a **✏️ Popraw posiłek** pozwala zmienić ocenę, notatkę, godzinę
-  **i skład tego jednego posiłku** („zapomniałam o kaszce”) — liczniki produktów
-  poprawiają się razem z nim, przepis dania zostaje bez zmian. Starsze wpisy
-  doładowują się „Pokaż starsze”
+  kartę), a dodatki „podane z” są wyróżnione pod nimi (🍯, bursztynowe tło,
+  etykieta **dodatek**), z licznikiem przy wierszu. **✏️ Popraw posiłek** pozwala
+  zmienić ocenę, notatkę, godzinę, **skład tego jednego posiłku**
+  („zapomniałam o kaszce”) **i dodatki** („a tu jeszcze masło orzechowe”) —
+  liczniki produktów poprawiają się razem z nim, przepis dania zostaje bez
+  zmian. Starsze wpisy doładowują się „Pokaż starsze”
 - **🕒 Data próby do ustawienia** — przy zapisie próby można cofnąć się w czasie
   („zjadł to wczoraj na kolację”), domyślnie *teraz*; kolejność historii i
   „ostatniej próby” liczy się po dacie zjedzenia, nie po dacie wpisania
@@ -206,14 +219,14 @@ Backend słucha na `127.0.0.1:8081` (8080 zajmuje rybaspotting).
 | POST | `/api/foods/{id}/untry` | cofnij ostatnią próbę (pomyłka) |
 | GET | `/api/foods/{id}/log` | historia prób (każda próba ma `meal_log_id`/`meal_name`, gdy pochodzi z dania) |
 | GET | `/api/log` | wspólny dziennik prób wszystkich produktów (`?limit=` 1–200, domyślnie 50; `?offset=`) — starszy widok, zostaje dla zgodności |
-| GET | `/api/feed` | dziennik **posiłków** („Ostatnie”): jeden wiersz na zjedzone danie (z listą `products[]` i `sub_meals[]`) albo na pojedynczy produkt (`kind`: `meal`/`food`); `?limit=` 1–200, domyślnie 50, `?offset=` |
+| GET | `/api/feed` | dziennik **posiłków** („Ostatnie”): jeden wiersz na zjedzone danie (z listą `products[]`, `extras[]` i `sub_meals[]`) albo na pojedynczy produkt (`kind`: `meal`/`food`); `extras` to produkty podane z daniem, niebędące jego składnikami; `?limit=` 1–200, domyślnie 50, `?offset=` |
 | PUT | `/api/foods/{id}/log/{logId}` | popraw zapisaną próbę (`{rating?, note?, tried_at?}`; bez powiadomień) |
 | GET | `/api/meals` | lista dań z pełnym składem (`items[]`, `sub_meals[]`) i agregatami ocen |
 | POST | `/api/meals` | nowe danie (`{name, emoji?, notes?, target?, items: [food_id, …], sub_meals?: [meal_id, …]}`) |
 | GET/PUT/DELETE | `/api/meals/{id}` | szczegóły / edycja (te same pola; `items` i/lub `sub_meals` zastępują skład) / usunięcie |
-| POST | `/api/meals/{id}/try` | `{rating: 1–4, note?, tried_at?}` — zjedzone danie: +1 dla dania, dań-składników i każdego (unikalnego) produktu; opcjonalny `X-Idempotency-Key` |
+| POST | `/api/meals/{id}/try` | `{rating: 1–4, note?, tried_at?, extras?: [food_id…]}` — zjedzone danie: +1 dla dania, dań-składników i każdego (unikalnego) produktu; `extras` to produkty podane **z** daniem (np. masło orzechowe) — dostają próbę w tym samym zdarzeniu i są oznaczone `is_extra`, ale nie wchodzą do przepisu; opcjonalny `X-Idempotency-Key` |
 | POST | `/api/meals/{id}/untry` | cofnij ostatnie samodzielne zjedzone danie (razem z próbami składników) |
 | GET | `/api/meals/{id}/log` | historia zjedzonych dań (`parent_meal` przy próbie będącej częścią większego posiłku) |
-| PUT/DELETE | `/api/meals/{id}/log/{logId}` | popraw / usuń zdarzenie dania (usunięcie odbija się na próbach produktów i dań-składników; próby-składniki trzeba usunąć razem z całym posiłkiem). `PUT` przyjmuje też `items: [food_id…]` — podmienia **produkty zapisane w tym posiłku** (dodane dostają +1, usunięte −1, licznik i „ostatnia próba” przeliczają się same); nie działa na próbach-składnikach większego posiłku |
+| PUT/DELETE | `/api/meals/{id}/log/{logId}` | popraw / usuń zdarzenie dania (usunięcie odbija się na próbach produktów i dań-składników; próby-składniki trzeba usunąć razem z całym posiłkiem). `PUT` przyjmuje też `items: [food_id…]` i `extras: [food_id…]` — podmieniają **produkty zapisane w tym posiłku** oraz **dodatki podane z daniem** (dodane dostają +1, usunięte −1, zmiana strony ingredient↔dodatek zostawia próbę; licznik i „ostatnia próba” przeliczają się same); nie działa na próbach-składnikach większego posiłku |
 | GET | `/api/ranking` | produkty wg średniej oceny |
 | GET | `/api/stats` | liczniki: dzień od startu, produkty, cele |

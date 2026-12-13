@@ -98,6 +98,8 @@ export interface LogEntry {
   /** Set when the try was recorded as part of eating a meal. */
   meal_log_id: number | null;
   meal_name: string;
+  /** True when the product was served *with* that meal, not as its ingredient. */
+  is_extra?: boolean;
   /** Set when this meal event was itself a component of a bigger serving. */
   parent_log_id?: number;
   parent_meal?: string;
@@ -143,6 +145,8 @@ export interface Serving {
   category?: string;
 
   products: ServingProduct[];
+  /** What the dish was served with (dodatki) — same serving, outside the recipe. */
+  extras: ServingProduct[];
   sub_meals: ServingSubMeal[];
   /** Recorded on this phone only; waiting in the offline queue. */
   pending?: boolean;
@@ -155,6 +159,8 @@ export interface ServingPatch {
   tried_at: string;
   /** Products this serving counted (meals only). */
   items?: number[];
+  /** Products served alongside this serving (meals only); not in the recipe. */
+  extras?: number[];
 }
 
 export interface RankingEntry {
@@ -285,12 +291,12 @@ export const api = {
       { rating, note: note || '', tried_at: triedAt || '' },
       { kind: 'try-food', foodId: id, rating, note: note || '', triedAt: triedAt || '' },
     ),
-  tryMeal: (id: number, rating: number, note?: string, triedAt?: string, mealName?: string) =>
+  tryMeal: (id: number, rating: number, note?: string, triedAt?: string, mealName?: string, extras?: number[]) =>
     mutate<Meal>(
       `/api/meals/${id}/try`,
       'POST',
-      { rating, note: note || '', tried_at: triedAt || '' },
-      { kind: 'try-meal', mealId: id, mealName, rating, note: note || '', triedAt: triedAt || '' },
+      { rating, note: note || '', tried_at: triedAt || '', extras: extras ?? [] },
+      { kind: 'try-meal', mealId: id, mealName, rating, note: note || '', triedAt: triedAt || '', extras: extras ?? [] },
     ),
   updateLog: (foodId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string }, prev?: { rating?: number }) =>
     mutate<Food>(`/api/foods/${foodId}/log/${logId}`, 'PUT', data, {
@@ -309,7 +315,7 @@ export const api = {
       logId,
       rating,
     }),
-  updateMealLog: (mealId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string; items?: number[] }, prev?: { rating?: number }) =>
+  updateMealLog: (mealId: number, logId: number, data: { rating?: number; note?: string; tried_at?: string; items?: number[]; extras?: number[] }, prev?: { rating?: number }) =>
     mutate<Meal>(`/api/meals/${mealId}/log/${logId}`, 'PUT', data, {
       kind: 'meal-log-update',
       mealId,
@@ -319,6 +325,7 @@ export const api = {
       note: data.note,
       triedAt: data.tried_at,
       items: data.items,
+      extras: data.extras,
     }),
   deleteMealLog: (mealId: number, logId: number, rating?: number) =>
     mutate<Meal>(`/api/meals/${mealId}/log/${logId}`, 'DELETE', undefined, {

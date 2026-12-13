@@ -77,6 +77,11 @@ type LogEntry struct {
 	MealLogID *int   `json:"meal_log_id"`
 	MealName  string `json:"meal_name"`
 
+	// True when the product was served *with* that meal (masło orzechowe do
+	// kaszki) instead of being one of its ingredients. It still counts as a
+	// try and belongs to the same serving — it just isn't in the recipe.
+	IsExtra bool `json:"is_extra"`
+
 	// Set when this meal event was itself a component of a bigger serving
 	// ("rosół" eaten as part of "zupka").
 	ParentLogID *int   `json:"parent_log_id,omitempty"`
@@ -723,7 +728,7 @@ func (h *FoodHandler) Log(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.DB.Query(
-		`SELECT l.id, l.note, l.rating, l.tried_at, l.meal_log_id, l.meal_name
+		`SELECT l.id, l.note, l.rating, l.tried_at, l.meal_log_id, l.meal_name, l.is_extra
 		 FROM rz_food_log l
 		 JOIN rz_foods f ON f.id = l.food_id
 		 WHERE l.food_id = $1 AND f.user_id = $2
@@ -740,7 +745,7 @@ func (h *FoodHandler) Log(w http.ResponseWriter, r *http.Request) {
 	entries := []LogEntry{}
 	for rows.Next() {
 		var e LogEntry
-		if err := rows.Scan(&e.ID, &e.Note, &e.Rating, &e.TriedAt, &e.MealLogID, &e.MealName); err != nil {
+		if err := rows.Scan(&e.ID, &e.Note, &e.Rating, &e.TriedAt, &e.MealLogID, &e.MealName, &e.IsExtra); err != nil {
 			continue
 		}
 		entries = append(entries, e)
@@ -765,7 +770,7 @@ func (h *FoodHandler) RecentLog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.DB.Query(
-		`SELECT l.id, l.note, l.rating, l.tried_at, l.meal_log_id, l.meal_name,
+		`SELECT l.id, l.note, l.rating, l.tried_at, l.meal_log_id, l.meal_name, l.is_extra,
 		        f.id, f.name, f.emoji, f.category,
 		        COALESCE((SELECT ARRAY(
 		            SELECT c.name FROM rz_food_categories fc
@@ -791,7 +796,7 @@ func (h *FoodHandler) RecentLog(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var e RecentLogEntry
 		var categories pq.StringArray
-		if err := rows.Scan(&e.ID, &e.Note, &e.Rating, &e.TriedAt, &e.MealLogID, &e.MealName,
+		if err := rows.Scan(&e.ID, &e.Note, &e.Rating, &e.TriedAt, &e.MealLogID, &e.MealName, &e.IsExtra,
 			&e.FoodID, &e.FoodName, &e.FoodEmoji, &e.Category, &categories); err != nil {
 			continue
 		}

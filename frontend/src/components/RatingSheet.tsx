@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import { RATINGS, localInputValue } from '../api';
+import { Category, Food, RATINGS, localInputValue } from '../api';
+import { MealFoodPicker } from './MealFoodPicker';
 import { NotePresets } from './NotePresets';
 
 interface Props {
@@ -7,7 +8,7 @@ interface Props {
   /** Extra line under the title, e.g. the meal the food belongs to. */
   subtitle?: string;
   /** triedAt is an RFC3339 timestamp, or undefined for "just now". */
-  onSelect: (rating: number, note: string, triedAt?: string) => void;
+  onSelect: (rating: number, note: string, triedAt?: string, extras?: number[]) => void;
   onClose: () => void;
   /**
    * "Zjedzone z czymś jeszcze": opens the meal composer with this food in the
@@ -16,12 +17,23 @@ interface Props {
    */
   onCompose?: () => void;
   composeLabel?: string;
+  /**
+   * When set (meal sheet), shows a product picker for what the dish was served
+   * with. Those products join this one serving as extras: they get a try and
+   * appear under the dish in "Ostatnie", but never enter its recipe — so a
+   * combination is not turned into a new dish.
+   */
+  foods?: Food[];
+  categories?: Category[];
+  onCreateFood?: (input: { name: string; category: string }) => Promise<Food>;
 }
 
-export function RatingSheet({ foodName, subtitle, onSelect, onClose, onCompose, composeLabel }: Props) {
+export function RatingSheet({ foodName, subtitle, onSelect, onClose, onCompose, composeLabel, foods, categories, onCreateFood }: Props) {
   const [note, setNote] = useState('');
   const [when, setWhen] = useState(() => localInputValue(new Date()));
   const [editWhen, setEditWhen] = useState(false);
+  const [extras, setExtras] = useState<number[]>([]);
+  const extrasEnabled = !!foods && !!categories;
 
   const maxNow = localInputValue(new Date());
   const isNow = when === maxNow;
@@ -42,7 +54,7 @@ export function RatingSheet({ foodName, subtitle, onSelect, onClose, onCompose, 
           class="input sheet-note"
           value={note}
           onInput={(e) => setNote((e.target as HTMLInputElement).value)}
-          placeholder="Notatka: jak podane, z czym…"
+          placeholder="Notatka (opcjonalnie): jak podane, co zostało…"
         />
         <NotePresets value={note} onChange={setNote} />
         <div class="sheet-when">
@@ -69,6 +81,27 @@ export function RatingSheet({ foodName, subtitle, onSelect, onClose, onCompose, 
             />
           )}
         </div>
+        {extrasEnabled && (
+          <details class="sheet-extras">
+            <summary class="sheet-extras-summary">
+              🍯 Podane z czymś jeszcze?
+              {extras.length > 0 && <span class="sheet-extras-count"> · wybrane: {extras.length}</span>}
+            </summary>
+            <p class="cat-hint">
+              Dodatki (np. masło orzechowe, owoce) dostaną własną próbę w <b>tym samym wpisie</b> i
+              pokażą się pod daniem w „Ostatnie”, ale <b>nie zmienią przepisu dania</b> — żadna
+              kombinacja nie staje się nowym daniem.
+            </p>
+            <MealFoodPicker
+              foods={foods!}
+              categories={categories!}
+              selected={extras}
+              onChange={setExtras}
+              onCreateFood={onCreateFood}
+            />
+          </details>
+        )}
+
         {onCompose && (
           <button class="link-btn sheet-compose" onClick={onCompose}>
             {composeLabel ?? '🍲 Zjedzone z czymś jeszcze? Złóż z tego danie →'}
@@ -83,7 +116,7 @@ export function RatingSheet({ foodName, subtitle, onSelect, onClose, onCompose, 
                 // Untouched picker → no tried_at, so the server stamps NOW() and
                 // a sheet left open for a few minutes still records the tap time.
                 const ts = Number.isNaN(whenDate.getTime()) ? undefined : whenDate.toISOString();
-                onSelect(r.v, note.trim(), isNow ? undefined : ts);
+                onSelect(r.v, note.trim(), isNow ? undefined : ts, extras);
               }}
             >
               <span class="rating-emoji">{r.emoji}</span>

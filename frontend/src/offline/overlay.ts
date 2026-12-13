@@ -437,6 +437,7 @@ export function applyPendingToFeed(
         food_emoji: f.emoji,
         category: f.category,
         products: [],
+        extras: [],
         sub_meals: [],
         pending: true,
       });
@@ -458,6 +459,10 @@ export function applyPendingToFeed(
           emoji: it.emoji,
           category: it.category,
         })),
+        extras: (op.extras ?? [])
+          .map((id) => foodById.get(id))
+          .filter((f): f is Food => !!f)
+          .map((f) => ({ food_id: f.id, name: f.name, emoji: f.emoji, category: f.category })),
         sub_meals: m.sub_meals.map((s) => ({ meal_id: s.meal_id, name: s.name, emoji: s.emoji })),
         pending: true,
       });

@@ -48,6 +48,8 @@ export interface QueuedOp {
   triedAt?: string;
   /** Products of the serving after a "fix this serving" edit (meals only). */
   items?: number[];
+  /** Products served alongside that meal (dodatki) — outside the recipe. */
+  extras?: number[];
 }
 
 const RETRY_BASE_MS = 5_000;

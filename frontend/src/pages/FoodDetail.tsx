@@ -268,7 +268,13 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
                     <span class="log-emoji">{ratingMeta(l.rating).emoji}</span>
                     <span class="log-body">
                       <span class="log-note">{l.note || ratingMeta(l.rating).label.toLowerCase()}</span>
-                      {l.meal_name && <span class="log-meal">🍲 próba z dania «{l.meal_name}»</span>}
+                      {l.meal_name && (
+                        <span class={l.is_extra ? 'log-meal log-meal-extra' : 'log-meal'}>
+                          {l.is_extra
+                            ? `🍯 podane z daniem «${l.meal_name}»`
+                            : `🍲 próba z dania «${l.meal_name}»`}
+                        </span>
+                      )}
                       <span class="log-date">{fmtDateTime(l.tried_at)}</span>
                       {l.pending && <span class="log-pending">⏳ czeka na wysłanie</span>}
                     </span>

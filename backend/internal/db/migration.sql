@@ -158,6 +158,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_rz_food_log_meal_food
 
 CREATE INDEX IF NOT EXISTS idx_rz_food_log_meal ON rz_food_log (meal_log_id);
 
+-- Products served *alongside* a dish ("kaszka z bananem podana z masłem
+-- orzechowym i owocami"). They are part of that one serving — they get their
+-- own try and show under the meal in "Ostatnie" — but they never enter the
+-- meal's recipe. Same event, same meal_log_id, flagged as an extra.
+ALTER TABLE rz_food_log ADD COLUMN IF NOT EXISTS is_extra BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- Idempotency keys for client retries.
 --
 -- The PWA queues taps while it has no signal and replays them later. A retry

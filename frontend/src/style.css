@@ -683,6 +683,36 @@ html, body {
 .serving-edit-items { display: flex; flex-direction: column; gap: 6px; }
 .serving-del { color: #B4655B; }
 
+/* "Podane z" — extras of one serving: they belong to the same event but are
+   not part of the dish's recipe, so they are tinted and tagged. */
+.serving-extra-badge {
+  background: #FFF2D8;
+  border: 1px solid #EBCF98;
+  border-radius: 999px;
+  color: #8A5A1A;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.serving-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-left: 3px solid #E3B75E;
+  padding: 2px 0 2px 8px;
+}
+.serving-extras-label { font-size: 12px; font-weight: 800; color: #8A5A1A; }
+.serving-product-extra { background: #FFF6E3; border-color: #EBCF98; }
+.serving-extra-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #8A5A1A;
+  background: #FCE7BC;
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
 .btn-sm { padding: 7px 12px; font-size: 13px; min-height: 40px; border-radius: 12px; }
 
 .recent-more { width: 100%; margin-top: 4px; }
@@ -810,6 +840,10 @@ html, body {
 .sheet {
   width: 100%;
   max-width: 480px;
+  /* The extras picker can make the sheet taller than a phone screen. */
+  max-height: 92dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg);
   border-radius: 22px 22px 0 0;
   padding: 10px 18px calc(18px + var(--safe-bottom));
@@ -1033,6 +1067,7 @@ html, body {
   color: var(--teal-dark);
   font-weight: 600;
 }
+.log-meal-extra { color: #8A5A1A; }
 
 .meals-head { display: flex; align-items: flex-start; gap: 10px; }
 .meals-head > div { flex: 1; min-width: 0; }
@@ -1135,6 +1170,19 @@ html, body {
 .meal-item-button { border: 1px solid var(--border); font-family: inherit; color: var(--text); cursor: pointer; }
 
 .sheet-compose { align-self: center; margin: 2px 0 6px; }
+
+/* "Podane z czymś jeszcze?" — collapsed product picker on the meal sheet. */
+.sheet-extras {
+  border: 1.5px dashed var(--border);
+  border-radius: 12px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  background: #FFFCF6;
+}
+.sheet-extras[open] { border-style: solid; }
+.sheet-extras-summary { cursor: pointer; font-size: 13.5px; font-weight: 700; }
+.sheet-extras-count { color: #8A5A1A; font-weight: 800; }
+.sheet-extras .cat-hint { margin: 7px 0 9px; }
 .meal-prefill-hint {
   padding: 9px 11px;
   background: rgba(69, 181, 172, 0.1);

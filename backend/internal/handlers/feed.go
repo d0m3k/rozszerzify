@@ -55,7 +55,10 @@ type Serving struct {
 	Category  string `json:"category,omitempty"`
 
 	// What the serving recorded (meals only; a plain product has none).
+	// Products are the meal's ingredients; Extras are what it was served with
+	// (masło orzechowe, owoce) — same serving, but outside the recipe.
 	Products []FeedProduct `json:"products"`
+	Extras   []FeedProduct `json:"extras"`
 	SubMeals []FeedSubMeal `json:"sub_meals"`
 }
 
@@ -117,6 +120,7 @@ func (h *FeedHandler) List(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		s.Products = []FeedProduct{}
+		s.Extras = []FeedProduct{}
 		s.SubMeals = []FeedSubMeal{}
 		servings = append(servings, s)
 	}
@@ -138,8 +142,9 @@ func (h *FeedHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	products := map[int][]FeedProduct{}
+	extras := map[int][]FeedProduct{}
 	prows, err := h.DB.Query(
-		`SELECT fl.meal_log_id, f.id, f.name, f.emoji, f.category
+		`SELECT fl.meal_log_id, f.id, f.name, f.emoji, f.category, fl.is_extra
 		 FROM rz_food_log fl
 		 JOIN rz_foods f ON f.id = fl.food_id
 		 WHERE fl.meal_log_id = ANY($1)
@@ -154,10 +159,15 @@ func (h *FeedHandler) List(w http.ResponseWriter, r *http.Request) {
 	for prows.Next() {
 		var logID int
 		var p FeedProduct
-		if err := prows.Scan(&logID, &p.FoodID, &p.Name, &p.Emoji, &p.Category); err != nil {
+		var extra bool
+		if err := prows.Scan(&logID, &p.FoodID, &p.Name, &p.Emoji, &p.Category, &extra); err != nil {
 			continue
 		}
-		products[logID] = append(products[logID], p)
+		if extra {
+			extras[logID] = append(extras[logID], p)
+		} else {
+			products[logID] = append(products[logID], p)
+		}
 	}
 	prows.Close()
 	if err := prows.Err(); err != nil {
@@ -199,6 +209,9 @@ func (h *FeedHandler) List(w http.ResponseWriter, r *http.Request) {
 		}
 		if list := products[servings[i].LogID]; len(list) > 0 {
 			servings[i].Products = list
+		}
+		if list := extras[servings[i].LogID]; len(list) > 0 {
+			servings[i].Extras = list
 		}
 		if list := subs[servings[i].LogID]; len(list) > 0 {
 			servings[i].SubMeals = list

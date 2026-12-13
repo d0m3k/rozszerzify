@@ -766,8 +766,20 @@ func mealExists(tx *sql.Tx, id, uid int) (bool, error) {
 	return err == nil, err
 }
 
+// mealTryRequest is the +1 payload of a dish. Extras are products served
+// *with* the dish on this one occasion (masło orzechowe do kaszki): they get a
+// try in the same serving and show under it in "Ostatnie", but they are not
+// added to the meal's recipe — no combination ever becomes a new dish.
+type mealTryRequest struct {
+	Note    string `json:"note"`
+	Rating  *int   `json:"rating"`
+	TriedAt string `json:"tried_at"`
+	Extras  []int  `json:"extras"`
+}
+
 // Try records one eaten meal: the meal counter goes up and every ingredient
-// food gets its own try linked to this meal event.
+// food gets its own try linked to this meal event. Products listed in extras
+// are recorded in the same event without touching the composition.
 func (h *MealHandler) Try(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(chi.URLParam(r, "id"))
 	if err != nil || id < 1 {
@@ -776,12 +788,12 @@ func (h *MealHandler) Try(w http.ResponseWriter, r *http.Request) {
 	}
 	uid := contextUserID(r)
 
-	var req tryRequest
+	var req mealTryRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	rating, note, triedAt, msg := parseMealTry(req)
+	rating, note, triedAt, msg := parseMealTry(tryRequest{Note: req.Note, Rating: req.Rating, TriedAt: req.TriedAt})
 	if msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
@@ -900,6 +912,20 @@ func (h *MealHandler) Try(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Products served *with* the dish on this occasion ("podana z masłem
+	// orzechowym i owocami"). They belong to this serving and get a try each,
+	// but the recipe stays untouched: no new dish is created for a combination.
+	extras := mealItems(req.Extras)
+	if len(extras) > maxMealComponents {
+		writeErr(w, http.StatusBadRequest, "too many extras")
+		return
+	}
+	if _, err := addServingExtras(tx, uid, mealLogID, mealName, extras, note, rating, ts); err != nil {
+		log.Printf("[MEALS] try insert extras: %v", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+
 	if _, err := tx.Exec(
 		`WITH RECURSIVE walk(cur_id, depth, path) AS (
 		     SELECT m.id, 0, ARRAY[m.id] FROM rz_meals m WHERE m.id = $1 AND m.user_id = $2
@@ -957,6 +983,56 @@ func (h *MealHandler) Try(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, m)
+}
+
+// addServingExtras records products served alongside the meal as part of the
+// same serving. Rows are flagged is_extra, so the feed can show them under the
+// dish as "podane z" while the meal definition stays as it is. A product that
+// the composition already counted is skipped (one try per product per event),
+// and only rows actually inserted bump the product counters.
+func addServingExtras(tx *sql.Tx, uid, mealLogID int, mealName string, extras []int, note string, rating int, ts time.Time) (int, error) {
+	if len(extras) == 0 {
+		return 0, nil
+	}
+	rows, err := tx.Query(
+		`INSERT INTO rz_food_log (food_id, user_id, note, rating, tried_at, meal_log_id, meal_name, is_extra)
+		 SELECT f.id, $1, $2, $3, $4, $5, $6, TRUE
+		 FROM rz_foods f
+		 WHERE f.user_id = $1 AND f.id = ANY($7)
+		 ON CONFLICT (meal_log_id, food_id) WHERE meal_log_id IS NOT NULL DO NOTHING
+		 RETURNING food_id`,
+		uid, note, rating, ts, mealLogID, mealName, pq.Array(extras),
+	)
+	if err != nil {
+		return 0, err
+	}
+	added := []int{}
+	for rows.Next() {
+		var foodID int
+		if err := rows.Scan(&foodID); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		added = append(added, foodID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(added) == 0 {
+		return 0, nil
+	}
+	if _, err := tx.Exec(
+		`UPDATE rz_foods f
+		 SET tries = f.tries + 1,
+		     last_tried_at = GREATEST(f.last_tried_at, $3::timestamptz),
+		     updated_at = NOW()
+		 WHERE f.user_id = $1 AND f.id = ANY($2)`,
+		uid, pq.Array(added), ts,
+	); err != nil {
+		return 0, err
+	}
+	return len(added), nil
 }
 
 // deleteMealEvent removes one recorded meal event, every component-meal try it
@@ -1174,68 +1250,119 @@ type updateMealLogRequest struct {
 	Rating  *int    `json:"rating"`
 	Note    *string `json:"note"`
 	TriedAt string  `json:"tried_at"`
-	// Items replaces the products this serving counted ("I logged the jar but
-	// forgot the porridge"). Empty slice = the serving recorded no products.
-	Items *[]int `json:"items"`
+	// Items / Extras replace the products this serving counted. Items are the
+	// dish's own products ("I logged the jar but forgot the porridge"), Extras
+	// are what was served alongside it ("and peanut butter"). A nil pointer
+	// leaves that half as it is; an empty slice clears it.
+	Items  *[]int `json:"items"`
+	Extras *[]int `json:"extras"`
 }
 
-// replaceServingProducts rewrites which products one recorded serving counted.
-// Product tries and the per-product counters move together: removed products
-// lose one try, added ones gain one, everything else is left alone. The meal
-// definition is untouched — this is history, not the recipe.
-func replaceServingProducts(tx *sql.Tx, uid, logID, mealID int, want []int, rating int, note string, ts time.Time) error {
-	rows, err := tx.Query(`SELECT DISTINCT food_id FROM rz_food_log WHERE meal_log_id = $1`, logID)
+// replaceServingProducts rewrites which products one recorded serving counted,
+// keeping the recipe products and the extras apart. Product tries and the
+// per-product counters move together: removed products lose one try, added
+// ones gain one, and a product that only changed sides (ingredient ↔ extra)
+// keeps its try. The meal definition is untouched — this is history, not the
+// recipe.
+func replaceServingProducts(tx *sql.Tx, uid, logID, mealID int, wantItems, wantExtras *[]int, rating int, note string, ts time.Time) error {
+	rows, err := tx.Query(`SELECT food_id, is_extra FROM rz_food_log WHERE meal_log_id = $1`, logID)
 	if err != nil {
 		return err
 	}
-	cur := map[int]bool{}
+	cur := map[int]bool{} // food_id → is_extra
 	curIDs := []int{}
 	for rows.Next() {
 		var id int
-		if err := rows.Scan(&id); err != nil {
+		var extra bool
+		if err := rows.Scan(&id, &extra); err != nil {
 			rows.Close()
 			return err
 		}
-		if !cur[id] {
-			cur[id] = true
+		if _, seen := cur[id]; !seen {
 			curIDs = append(curIDs, id)
 		}
+		cur[id] = extra
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
 
-	wanted := map[int]bool{}
-	for _, id := range want {
-		wanted[id] = true
+	// Desired state: food_id → is_extra. A nil half keeps what is recorded.
+	desired := map[int]bool{}
+	if wantItems == nil {
+		for id, extra := range cur {
+			if !extra {
+				desired[id] = false
+			}
+		}
+	} else {
+		for _, id := range mealItems(*wantItems) {
+			desired[id] = false
+		}
 	}
-	if len(wanted) == 0 {
+	if wantExtras == nil {
+		for id, extra := range cur {
+			if extra {
+				desired[id] = true
+			}
+		}
+	} else {
+		for _, id := range mealItems(*wantExtras) {
+			// A product already on the ingredient side stays an ingredient:
+			// it is still one try, just not an extra.
+			if _, ok := desired[id]; ok {
+				continue
+			}
+			desired[id] = true
+		}
+	}
+	if len(desired) == 0 {
 		return compositionError{"a serving needs at least one product"}
 	}
-	if len(wanted) > 0 {
-		var count int
-		if err := tx.QueryRow(
-			`SELECT COUNT(*)::int FROM rz_foods WHERE user_id = $1 AND id = ANY($2)`,
-			uid, pq.Array(want),
-		).Scan(&count); err != nil {
-			return err
-		}
-		if count != len(wanted) {
-			return compositionError{"items must be existing foods"}
-		}
+
+	want := make([]int, 0, len(desired))
+	for id := range desired {
+		want = append(want, id)
+	}
+	var count int
+	if err := tx.QueryRow(
+		`SELECT COUNT(*)::int FROM rz_foods WHERE user_id = $1 AND id = ANY($2)`,
+		uid, pq.Array(want),
+	).Scan(&count); err != nil {
+		return err
+	}
+	if count != len(want) {
+		return compositionError{"items must be existing foods"}
 	}
 
 	removed := []int{}
+	toExtra := []int{}
+	toItem := []int{}
 	for _, id := range curIDs {
-		if !wanted[id] {
+		wasExtra := cur[id]
+		wantExtra, keep := desired[id]
+		if !keep {
 			removed = append(removed, id)
+			continue
+		}
+		if wantExtra && !wasExtra {
+			toExtra = append(toExtra, id)
+		}
+		if !wantExtra && wasExtra {
+			toItem = append(toItem, id)
 		}
 	}
-	added := []int{}
+	addedItems := []int{}
+	addedExtras := []int{}
 	for _, id := range want {
-		if !cur[id] {
-			added = append(added, id)
+		if _, ok := cur[id]; ok {
+			continue
+		}
+		if desired[id] {
+			addedExtras = append(addedExtras, id)
+		} else {
+			addedItems = append(addedItems, id)
 		}
 	}
 
@@ -1258,19 +1385,32 @@ func replaceServingProducts(tx *sql.Tx, uid, logID, mealID int, want []int, rati
 		}
 	}
 
-	if len(added) > 0 {
-		var mealName string
-		if err := tx.QueryRow(`SELECT name FROM rz_meals WHERE id = $1`, mealID).Scan(&mealName); err != nil {
-			return err
-		}
+	if len(toExtra) > 0 {
 		if _, err := tx.Exec(
-			`INSERT INTO rz_food_log (food_id, user_id, note, rating, tried_at, meal_log_id, meal_name)
-			 SELECT f.id, $1, $2, $3, $4, $5, $6
-			 FROM rz_foods f WHERE f.user_id = $1 AND f.id = ANY($7)`,
-			uid, note, rating, ts, logID, mealName, pq.Array(added),
+			`UPDATE rz_food_log SET is_extra = TRUE WHERE meal_log_id = $1 AND food_id = ANY($2)`,
+			logID, pq.Array(toExtra),
 		); err != nil {
 			return err
 		}
+	}
+	if len(toItem) > 0 {
+		if _, err := tx.Exec(
+			`UPDATE rz_food_log SET is_extra = FALSE WHERE meal_log_id = $1 AND food_id = ANY($2)`,
+			logID, pq.Array(toItem),
+		); err != nil {
+			return err
+		}
+	}
+
+	if err := insertServingRows(tx, uid, logID, mealID, addedItems, false, rating, note, ts); err != nil {
+		return err
+	}
+	if err := insertServingRows(tx, uid, logID, mealID, addedExtras, true, rating, note, ts); err != nil {
+		return err
+	}
+
+	added := append(append([]int{}, addedItems...), addedExtras...)
+	if len(added) > 0 {
 		if _, err := tx.Exec(
 			`UPDATE rz_foods f
 			 SET tries = f.tries + 1,
@@ -1283,6 +1423,25 @@ func replaceServingProducts(tx *sql.Tx, uid, logID, mealID int, want []int, rati
 		}
 	}
 	return nil
+}
+
+// insertServingRows adds product tries to an existing serving event, flagged
+// as recipe products or as extras.
+func insertServingRows(tx *sql.Tx, uid, logID, mealID int, ids []int, extra bool, rating int, note string, ts time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var mealName string
+	if err := tx.QueryRow(`SELECT name FROM rz_meals WHERE id = $1`, mealID).Scan(&mealName); err != nil {
+		return err
+	}
+	_, err := tx.Exec(
+		`INSERT INTO rz_food_log (food_id, user_id, note, rating, tried_at, meal_log_id, meal_name, is_extra)
+		 SELECT f.id, $1, $2, $3, $4, $5, $6, $7
+		 FROM rz_foods f WHERE f.user_id = $1 AND f.id = ANY($8)`,
+		uid, note, rating, ts, logID, mealName, extra, pq.Array(ids),
+	)
+	return err
 }
 
 // UpdateLog edits one meal event and mirrors the change onto the ingredient
@@ -1348,8 +1507,9 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 	if triedAt != nil {
 		sets = append(sets, "tried_at = "+arg(*triedAt))
 	}
-	// Products alone are a valid edit ("zapomniałam o kaszce").
-	if len(sets) == 0 && req.Items == nil {
+	// Products alone are a valid edit ("zapomniałam o kaszce", "a tu jeszcze
+	// masło orzechowe").
+	if len(sets) == 0 && req.Items == nil && req.Extras == nil {
 		writeErr(w, http.StatusBadRequest, "nothing to update")
 		return
 	}
@@ -1397,7 +1557,7 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 	if triedAt != nil {
 		effTriedAt = *triedAt
 	}
-	if req.Items != nil && parentLogID != nil {
+	if (req.Items != nil || req.Extras != nil) && parentLogID != nil {
 		writeErr(w, http.StatusBadRequest, "this try is part of a bigger serving — edit that serving instead")
 		return
 	}
@@ -1471,9 +1631,11 @@ func (h *MealHandler) UpdateLog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The products this serving counted are history too: fixing them here is
-	// how "I logged the jar but forgot the porridge" gets repaired.
-	if req.Items != nil {
-		if err := replaceServingProducts(tx, uid, logID, mealIDOfEntry, mealItems(*req.Items), effRating, effNote, effTriedAt); err != nil {
+	// how "I logged the jar but forgot the porridge" gets repaired, and how an
+	// extra ("podane z masłem") is attached to one serving instead of creating
+	// another dish.
+	if req.Items != nil || req.Extras != nil {
+		if err := replaceServingProducts(tx, uid, logID, mealIDOfEntry, req.Items, req.Extras, effRating, effNote, effTriedAt); err != nil {
 			writeCompositionErr(w, err, "update serving products")
 			return
 		}
