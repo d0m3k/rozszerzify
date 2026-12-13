@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Category, api } from '../api';
-import { NotePresets } from '../components/NotePresets';
+import { NotePresets, FOOD_NOTE_PRESETS } from '../components/NotePresets';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { EmojiField } from '../components/EmojiField';
 
@@ -99,8 +99,8 @@ export function AddFoodPage({ categories, onBack, onAdded, onCreateCategory }: P
 
         <label class="field">
           <span class="field-label">Notatka (opcjonalnie)</span>
-          <textarea class="input" rows={2} value={notes} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} placeholder="np. podawać z kaszą jaglaną…" />
-          <NotePresets value={notes} onChange={setNotes} />
+          <textarea class="input" rows={2} value={notes} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} placeholder="np. podawać letnie, z łyżeczki…" />
+          <NotePresets value={notes} onChange={setNotes} presets={FOOD_NOTE_PRESETS} />
         </label>
 
         {error && <div class="form-error">{error}</div>}
