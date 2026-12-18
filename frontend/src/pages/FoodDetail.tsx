@@ -9,7 +9,7 @@ interface Props {
   onBack: () => void;
   onPlus: () => void;
   onRemoveLog: (entry: LogEntry) => void;
-  onSave: (patch: { emoji?: string; categories?: string[]; notes?: string; target?: number }) => Promise<boolean>;
+  onSave: (patch: { name?: string; emoji?: string; categories?: string[]; notes?: string; target?: number }) => Promise<boolean>;
   onCreateCategory: (name: string) => Promise<Category>;
   /** Opens the meal composer with this food already in the composition. */
   onCompose: () => void;
@@ -19,6 +19,7 @@ interface Props {
 export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, onSave, onCreateCategory, onCompose, onDelete }: Props) {
   const st = foodStatus(food);
   const [log, setLog] = useState<LogEntry[] | null>(null);
+  const [name, setName] = useState(food.name);
   const [cats, setCats] = useState(foodCategories(food));
   const [emoji, setEmoji] = useState(food.emoji);
   const [notes, setNotes] = useState(food.notes);
@@ -81,10 +82,20 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
     loadLog();
   }, [food.id, food.tries]);
 
+  // Keep the settings form in sync with the server state (a try recorded
+  // elsewhere, or the parent opening another product without going back).
+  useEffect(() => {
+    setName(food.name);
+    setCats(foodCategories(food));
+    setEmoji(food.emoji);
+    setNotes(food.notes);
+    setTarget(String(food.target));
+  }, [food.id, food.name, food.emoji, food.notes, food.target]);
+
   async function save() {
     setBusy(true);
     try {
-      const ok = await onSave({ categories: cats, emoji, notes, target: Math.max(1, parseInt(target) || 15) });
+      const ok = await onSave({ name: name.trim() || food.name, categories: cats, emoji, notes, target: Math.max(1, parseInt(target) || 15) });
       if (ok) {
         setSaved(true);
         setTimeout(() => setSaved(false), 1500);
@@ -185,6 +196,10 @@ export function FoodDetailPage({ food, categories, onBack, onPlus, onRemoveLog, 
 
         <section class="card">
           <h3 class="card-title">Ustawienia</h3>
+          <label class="field">
+            <span class="field-label">Nazwa</span>
+            <input class="input" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="np. marchewka" />
+          </label>
           <div class="field">
             <span class="field-label">Ikonka produktu</span>
             <EmojiField value={emoji} onChange={setEmoji} label="Ikonka produktu" />

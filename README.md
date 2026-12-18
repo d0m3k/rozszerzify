@@ -54,6 +54,28 @@ co mu najbardziej podchodzi.
   pośrednio), a limity pilnują rozdmuchiwania: głębokość 3 poziomy, max 20
   bezpośrednich składników, 40 produktów i 24 dań po rozwinięciu
 - **🏆 Ranking smaków** — średnia ocen, medale dla top 3
+- **📊 Tydzień (dashboard)** — osobna zakładka z podsumowaniem ostatnich 7 dni:
+  ile razy na stole było **mięso** (🍗), **ryby** (🐟) i **jajko** (🥚) oraz
+  jakie **zboża** (kasze i płatki) pojawiły się w które dni — z sumą tygodnia i
+  listą dzień po dniu ("dziś", "wczoraj", …). Jajko rozpoznawane jest po nazwie
+  produktu ("jajko (całe)", "żółtko jaja"…), bo to produkt, nie kategoria
+- **🔍 Filtr na listach** — każda lista ma własną szukajkę: **Jedzenie** filtruje
+  produkty po nazwie i po daniach, w których produkt jest składnikiem
+  ("kasza" znajduje i produkt, i dania z kaszą), a **Dania** po nazwie dania
+  i po składnikach (ta sama zasada co w wielkim „+”: "marchewka" znajduje
+  „kasza z marchewką”); filtr działa we wszystkich trybach sortowania i
+  znika jednym „×”
+- **🍗 Mięso i ryby to osobne kategorie** — dawna kategoria "mięso i ryby"
+  została rozbita na "mięso" (🍗) i "ryby" (🐟); przy starcie serwer przenosi
+  produkty starych kont po nazwie (łosoś, dorsz, zupa rybna → *ryby*; reszta →
+  *mięso*, a produkty z jajkiem — np. "żółtko jaja" — do *nabiału*) i usuwa
+  pustą kategorię. Nowe konta dostają od razu rozdzielone kategorie; startowa
+  lista produktów też ma osobno mięso, ryby i jajko/nabiał
+- **🎨 Paleta ikon (całe jedzenie)** — wybór ikonki produktu, dania i kategorii
+  oferuje ~110 emoji jedzenia i napojów (owoce, warzywa, zboża i pieczywo,
+  mięso, ryby i owoce morza, jajka i nabiał, gotowe dania, słodycze, orzechy,
+  napoje) — wciąż można też wpisać dowolne emoji ręcznie. Rozwinięcie w
+  `EMOJI_PALETTE` w `frontend/src/api.ts`
 - **🔍 Wielki „+” (wyszukiwanie) obsługuje dania i produkty** — najpierw
   produkty (jak dotąd), pod nimi dania; fraza szuka po nazwach produktów,
   nazwach dań **i składnikach** dań („marchewka” znajdzie „kasza z
@@ -78,7 +100,9 @@ co mu najbardziej podchodzi.
 - **🕒 Data próby do ustawienia** — przy zapisie próby można cofnąć się w czasie
   („zjadł to wczoraj na kolację”), domyślnie *teraz*; kolejność historii i
   „ostatniej próby” liczy się po dacie zjedzenia, nie po dacie wpisania
-- **✏️ Edycja produktu** — kategoria, cel prób i notatki do zmiany w każdym momencie
+- **✏️ Edycja produktu** — **nazwa**, kategoria, cel prób i notatki do zmiany w
+  każdym momencie (kolidująca nazwa dostaje jasny komunikat „already on the
+  list”); dania i tak mają swoją nazwę w ustawieniach dania
 - **🗂️ Własne kategorie** — każdy maluch ma swój zestaw; kategorię można dodać
   wprost z formularza, zmienić jej nazwę albo usunąć (✏️ przy nagłówku grupy)
 - **🍳 Produkt w kilku kategoriach** — np. jajko: *alergeny* + *nabiał*; w widoku
@@ -230,3 +254,4 @@ Backend słucha na `127.0.0.1:8081` (8080 zajmuje rybaspotting).
 | PUT/DELETE | `/api/meals/{id}/log/{logId}` | popraw / usuń zdarzenie dania (usunięcie odbija się na próbach produktów i dań-składników; próby-składniki trzeba usunąć razem z całym posiłkiem). `PUT` przyjmuje też `items: [food_id…]` i `extras: [food_id…]` — podmieniają **produkty zapisane w tym posiłku** oraz **dodatki podane z daniem** (dodane dostają +1, usunięte −1, zmiana strony ingredient↔dodatek zostawia próbę; licznik i „ostatnia próba” przeliczają się same); nie działa na próbach-składnikach większego posiłku |
 | GET | `/api/ranking` | produkty wg średniej oceny |
 | GET | `/api/stats` | liczniki: dzień od startu, produkty, cele |
+| GET | `/api/weekly` | dashboard ostatnich 7 dni: per dzień liczniki `meat`/`fish`/`egg` i lista `grains` (nazwa + ile razy), plus sumy `totals`; dzień liczony po strefie `Europe/Warsaw` (fallback UTC) |

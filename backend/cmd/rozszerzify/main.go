@@ -80,6 +80,7 @@ func main() {
 	catH := &handlers.CategoryHandler{DB: conn}
 	mealH := &handlers.MealHandler{DB: conn}
 	feedH := &handlers.FeedHandler{DB: conn}
+	weeklyH := &handlers.WeeklyHandler{DB: conn}
 
 	r := chi.NewRouter()
 	r.Use(chimw.Logger)
@@ -131,6 +132,9 @@ func main() {
 
 			r.Get("/ranking", foodH.Ranking)
 			r.Get("/stats", foodH.Stats)
+			// Dashboard "ostatniego tygodnia": ile razy mięso / ryby / jajko,
+			// jakie zboża w które dni.
+			r.Get("/weekly", weeklyH.Weekly)
 		})
 	})
 

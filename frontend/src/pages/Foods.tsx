@@ -10,6 +10,7 @@ import {
   foodCategories,
   foodIcon,
   foodStatus,
+  normalize,
   overdueBuckets,
   progressPct,
   ratingMeta,
@@ -113,6 +114,10 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
   const [emojiDraft, setEmojiDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [catError, setCatError] = useState('');
+  // Live filter over the whole list: matches the product name, and also the
+  // dishes it is an ingredient of ("kasza" finds the product and the meals
+  // that contain it).
+  const [q, setQ] = useState('');
 
   function setCollapsedCats(next: string[]) {
     setCollapsed(next);
@@ -163,9 +168,18 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
     }
   }
 
-  const { groups, list } = sortFoods(foods, sort, categories.map((c) => c.name));
-  const { untried, tried } = overdueBuckets(foods);
-  const okCount = foods.filter((f) => foodStatus(f) === 'ok').length;
+  const query = normalize(q.trim());
+  const filtered = query
+    ? foods.filter(
+        (f) =>
+          normalize(f.name).includes(query) ||
+          f.meal_names.some((m) => normalize(m).includes(query)),
+      )
+    : foods;
+
+  const { groups, list } = sortFoods(filtered, sort, categories.map((c) => c.name));
+  const { untried, tried } = overdueBuckets(filtered);
+  const okCount = filtered.filter((f) => foodStatus(f) === 'ok').length;
   const foldedCount = groups ? groups.filter(([cat]) => collapsed.includes(cat)).length : 0;
 
   return (
@@ -186,6 +200,25 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
         zjadł kilka rzeczy naraz („gruszka, banan i jajko”) — <b>złóż z nich danie</b> i loguj cały
         posiłek jednym tapnięciem.
       </p>
+
+      {foods.length > 0 && (
+        <div class="filter-bar">
+          <span class="filter-icon" aria-hidden="true">🔍</span>
+          <input
+            class="input filter-input"
+            type="search"
+            value={q}
+            placeholder="Szukaj produktu lub dania w składzie…"
+            aria-label="filtruj produkty"
+            onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+          />
+          {q && (
+            <button class="filter-clear" aria-label="wyczyść filtr" onClick={() => setQ('')}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
 
       <div class="stats-row">
         {stats && (
@@ -261,7 +294,17 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
         </div>
       )}
 
-      {sort === 'zalegle' && foods.length > 0 && (
+      {foods.length > 0 && filtered.length === 0 && (
+        <div class="empty-state">
+          <div class="empty-emoji">🔍</div>
+          <p>
+            Nic nie pasuje do „{q}” — sprawdź pisownię albo dodaj produkt przyciskiem
+            <b> ＋ Nowy produkt</b>.
+          </p>
+        </div>
+      )}
+
+      {sort === 'zalegle' && filtered.length > 0 && (
         <>
           <section class="food-group">
             <div class="group-head">

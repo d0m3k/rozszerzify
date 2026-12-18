@@ -349,7 +349,36 @@ export const api = {
 
   ranking: () => readRanking<RankingEntry[]>(),
   stats: () => readStats(),
+  /** "Tydzień": dashboard ostatnich 7 dni (mięso / ryby / jajko / zboża). */
+  weekly: () => readWithCache<WeeklyData>('/api/weekly'),
 };
+
+// ── Weekly dashboard ─────────────────────────────────────────────────
+
+/** Which grains (products from "kasze i zboża") were eaten, and how often. */
+export interface WeeklyGrain {
+  name: string;
+  count: number;
+}
+
+export interface WeeklyDay {
+  /** YYYY-MM-DD, kid's local (Warsaw) calendar day. */
+  date: string;
+  meat: number;
+  fish: number;
+  egg: number;
+  grains: WeeklyGrain[];
+}
+
+export interface WeeklyData {
+  days: WeeklyDay[];
+  totals: {
+    meat: number;
+    fish: number;
+    egg: number;
+    grains: WeeklyGrain[];
+  };
+}
 
 // ── Data helpers ──────────────────────────────────────────────────────
 
@@ -364,14 +393,15 @@ export function ratingMeta(v: number) {
   return RATINGS.find((r) => r.v === v) ?? RATINGS[2];
 }
 
-export const CATEGORY_ORDER = ['alergeny', 'warzywa', 'owoce', 'kasze i zboża', 'mięso i ryby', 'nabiał', 'inne'];
+export const CATEGORY_ORDER = ['alergeny', 'warzywa', 'owoce', 'kasze i zboża', 'mięso', 'ryby', 'nabiał', 'inne'];
 
 export const CATEGORIES: Record<string, { label: string; emoji: string }> = {
   'alergeny': { label: 'Alergeny', emoji: '⚠️' },
   'warzywa': { label: 'Warzywa', emoji: '🥕' },
   'owoce': { label: 'Owoce', emoji: '🍎' },
   'kasze i zboża': { label: 'Kasze i zboża', emoji: '🌾' },
-  'mięso i ryby': { label: 'Mięso i ryby', emoji: '🍗' },
+  'mięso': { label: 'Mięso', emoji: '🍗' },
+  'ryby': { label: 'Ryby', emoji: '🐟' },
   'nabiał': { label: 'Nabiał', emoji: '🥛' },
   'inne': { label: 'Inne', emoji: '✨' },
 };
@@ -463,13 +493,36 @@ export function forbiddenComponents(meals: Meal[], id: number): Set<number> {
   return out;
 }
 
-/** Emoji offered as one-tap picks when setting a food/category icon. */
+/**
+ * Emoji offered as one-tap picks when setting a food/category/meal icon —
+ * the full food-and-drink set, grouped so the grid scans fast: fruits,
+ * vegetables, grains & bread, meat, fish & seafood, eggs & dairy, prepared
+ * dishes, snacks & sweets, nuts & extras, drinks, then the neutral ones.
+ * Anything missing can still be typed into the field itself.
+ */
 export const EMOJI_PALETTE = [
-  '🍎', '🍐', '🍌', '🍑', '🍓', '🫐', '🥭', '🍇',
-  '🥕', '🥔', '🍠', '🎃', '🥦', '🥒', '🟢', '🌽', '🥑',
-  '🌾', '🥣', '🍚', '🍞', '🫘', '🥜', '🌰', '🍯',
-  '🍗', '🥩', '🐟', '🦐', '🥚', '🧀', '🥛', '🍶',
-  '🫒', '💧', '🌱', '🌿', '🍲', '🥄', '✨', '🍽️',
+  // owoce
+  '🍎', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🫐', '🍈', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅',
+  // warzywa
+  '🥬', '🥒', '🌶️', '🌽', '🥕', '🧄', '🧅', '🥔', '🍠', '🍆', '🥑', '🥦', '🍄', '🎃', '🌱', '🌿', '🍃',
+  // zboża, pieczywo, śniadanie
+  '🌾', '🥣', '🍚', '🍙', '🍞', '🥖', '🥐', '🥨', '🥯', '🥞', '🧇', '🧈',
+  // mięso
+  '🥩', '🍖', '🍗', '🦃', '🐔', '🍔', '🌭',
+  // ryby i owoce morza
+  '🐟', '🦐', '🍤', '🦀', '🦞', '🦑', '🐙',
+  // jajka i nabiał
+  '🥚', '🍳', '🧀', '🥛', '🍼',
+  // gotowe dania i posiłki
+  '🍲', '🥘', '🍝', '🍜', '🍛', '🍣', '🥟', '🥗', '🥪', '🌯', '🌮', '🥙', '🫕', '🍕',
+  // przekąski i słodycze
+  '🍿', '🍩', '🍪', '🧁', '🍰', '🎂', '🥧', '🍮', '🍦', '🍭', '🍬', '🍫', '🍯',
+  // orzechy, nasiona, dodatki
+  '🥜', '🌰', '🫘', '🫒', '🧂', '🥫',
+  // napoje
+  '💧', '🧃', '🥤', '🧋', '☕', '🍵',
+  // uniwersalne
+  '✨', '🍽️', '🥄', '🍴', '🥡', '🧺',
 ];
 
 // <input type="datetime-local"> talks local wall-clock time ("2026-10-13T14:30"),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { loadAuth, clearAuth, saveAuth, AuthState } from './stores/auth';
-import { api, Category, Food, LogEntry, Meal, RankingEntry, Serving, ServingPatch, Stats, errorMessage, mealItemIcon, normalize, subMealIcon } from './api';
+import { api, Category, Food, LogEntry, Meal, RankingEntry, Serving, ServingPatch, Stats, WeeklyData, errorMessage, mealItemIcon, normalize, subMealIcon } from './api';
 import { initOffline, onFlushed, refreshPendingCount, retryNow } from './offline/queue';
 import { expandMealProducts } from './offline/overlay';
 import { useOfflineStatus } from './offline/status';
@@ -13,12 +13,13 @@ import { AddFoodPage } from './pages/AddFood';
 import { SearchPage } from './pages/Search';
 import { RankingPage } from './pages/Ranking';
 import { RecentPage } from './pages/Recent';
+import { WeeklyPage } from './pages/Weekly';
 import { MealsPage } from './pages/Meals';
 import { MealDetailPage } from './pages/MealDetail';
 import { AddMealPage } from './pages/AddMeal';
 import { RatingSheet } from './components/RatingSheet';
 
-type Page = 'foods' | 'meals' | 'meal' | 'add-meal' | 'ranking' | 'recent' | 'add' | 'search' | 'detail';
+type Page = 'foods' | 'meals' | 'meal' | 'add-meal' | 'ranking' | 'recent' | 'weekly' | 'add' | 'search' | 'detail';
 
 interface Toast {
   msg: string;
@@ -41,7 +42,7 @@ function parseHash(): { page: Page; id: number } {
     return { page: 'meal', id: Number.isFinite(id) ? id : 0 };
   }
   if (parts[0] === 'meals') return { page: 'meals', id: 0 };
-  if (parts[0] === 'ranking' || parts[0] === 'recent' || parts[0] === 'add' || parts[0] === 'search') {
+  if (parts[0] === 'ranking' || parts[0] === 'recent' || parts[0] === 'weekly' || parts[0] === 'add' || parts[0] === 'search') {
     return { page: parts[0], id: 0 };
   }
   return { page: 'foods', id: 0 };
@@ -58,6 +59,8 @@ export function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [ranking, setRanking] = useState<RankingEntry[]>([]);
   const [rankLoaded, setRankLoaded] = useState(false);
+  const [weekly, setWeekly] = useState<WeeklyData | null>(null);
+  const [weeklyLoaded, setWeeklyLoaded] = useState(false);
   const [sheetFor, setSheetFor] = useState<Food | null>(null);
   const [mealSheetFor, setMealSheetFor] = useState<Meal | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -150,6 +153,12 @@ export function App() {
     if (!auth || page !== 'ranking') return;
     setRankLoaded(false);
     api.ranking().then((r) => { setRanking(r); setRankLoaded(true); }).catch(() => setRankLoaded(true));
+  }, [auth, page, tick]);
+
+  useEffect(() => {
+    if (!auth || page !== 'weekly') return;
+    setWeeklyLoaded(false);
+    api.weekly().then((d) => { setWeekly(d); setWeeklyLoaded(true); }).catch(() => setWeeklyLoaded(true));
   }, [auth, page, tick]);
 
   function handleLogin(state: AuthState) {
@@ -315,7 +324,7 @@ export function App() {
   // that already happened — they are deliberately not queued offline.
   async function handleSave(
     foodId: number,
-    patch: { emoji?: string; categories?: string[]; notes?: string; target?: number },
+    patch: { name?: string; emoji?: string; categories?: string[]; notes?: string; target?: number },
   ): Promise<boolean> {
     try {
       await api.updateFood(foodId, patch);
@@ -520,6 +529,9 @@ export function App() {
             onOpenDetail={(id) => go('detail', id)}
           />
         )}
+        {page === 'weekly' && (
+          <WeeklyPage data={weekly} loading={!weeklyLoaded} />
+        )}
         {page === 'recent' && (
           <RecentPage
             tick={tick}
@@ -588,6 +600,10 @@ export function App() {
         <button class={page === 'recent' ? 'nav-btn active' : 'nav-btn'} onClick={() => go('recent')}>
           <span class="nav-icon">🕒</span>
           <span>Ostatnie</span>
+        </button>
+        <button class={page === 'weekly' ? 'nav-btn active' : 'nav-btn'} onClick={() => go('weekly')}>
+          <span class="nav-icon">📊</span>
+          <span>Tydzień</span>
         </button>
         <button class={page === 'ranking' ? 'nav-btn active' : 'nav-btn'} onClick={() => go('ranking')}>
           <span class="nav-icon">🏆</span>

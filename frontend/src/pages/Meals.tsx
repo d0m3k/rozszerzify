@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { Category, Meal, mealIcon, mealItemIcon, ratingMeta, subMealIcon } from '../api';
+import { Category, Meal, mealIcon, mealItemIcon, normalize, ratingMeta, subMealIcon } from '../api';
 
 interface Props {
   meals: Meal[];
@@ -16,6 +16,19 @@ interface Props {
 // behind the row.
 export function MealsPage({ meals, categories, onOpenDetail, onOpenFood, onPlus, onNew }: Props) {
   const [open, setOpen] = useState<number[]>([]);
+  // Live filter: matches the dish name and every ingredient it contains
+  // (direct products and component meals), so "marchewka" finds "kasza z
+  // marchewką" — same rule as the big "+" search.
+  const [q, setQ] = useState('');
+  const query = normalize(q.trim());
+  const filtered = query
+    ? meals.filter(
+        (m) =>
+          normalize(m.name).includes(query) ||
+          m.items.some((it) => normalize(it.name).includes(query)) ||
+          m.sub_meals.some((sm) => normalize(sm.name).includes(query)),
+      )
+    : meals;
 
   function toggle(id: number) {
     setOpen((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -34,6 +47,25 @@ export function MealsPage({ meals, categories, onOpenDetail, onOpenFood, onPlus,
         manna”. Tapnij nazwę, żeby zobaczyć skład; <b>+1</b> zapisuje cały posiłek.
       </p>
 
+      {meals.length > 0 && (
+        <div class="filter-bar">
+          <span class="filter-icon" aria-hidden="true">🔍</span>
+          <input
+            class="input filter-input"
+            type="search"
+            value={q}
+            placeholder="Szukaj dania lub składnika…"
+            aria-label="filtruj dania"
+            onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+          />
+          {q && (
+            <button class="filter-clear" aria-label="wyczyść filtr" onClick={() => setQ('')}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
+
       {meals.length === 0 && (
         <div class="empty-state">
           <div class="empty-emoji">🍲</div>
@@ -47,8 +79,15 @@ export function MealsPage({ meals, categories, onOpenDetail, onOpenFood, onPlus,
         </div>
       )}
 
+      {meals.length > 0 && filtered.length === 0 && (
+        <div class="empty-state">
+          <div class="empty-emoji">🔍</div>
+          <p>Nic nie pasuje do „{q}” — dania szukasz po nazwie albo po składnikach.</p>
+        </div>
+      )}
+
       <div class="meal-list">
-        {meals.map((m) => {
+        {filtered.map((m) => {
           const isOpen = open.includes(m.id);
           const profile = m.emoji ? 'meal-emoji' : 'meal-emoji meal-emoji-default';
           const parts = m.items.length + m.sub_meals.length;

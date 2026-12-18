@@ -47,13 +47,15 @@ var StarterFoods = []struct{ Name, Category string }{
 	{"kaszka ryżowa", "kasze i zboża"},
 	{"kaszka kukurydziana", "kasze i zboża"},
 	{"płatki owsiane", "kasze i zboża"},
-	// mięso i ryby
-	{"indyk", "mięso i ryby"},
-	{"kurczak", "mięso i ryby"},
-	{"cielęcina", "mięso i ryby"},
-	{"łosoś", "mięso i ryby"},
-	{"dorsz", "mięso i ryby"},
-	{"żółtko jaja", "mięso i ryby"},
+	// mięso
+	{"indyk", "mięso"},
+	{"kurczak", "mięso"},
+	{"cielęcina", "mięso"},
+	// ryby
+	{"łosoś", "ryby"},
+	{"dorsz", "ryby"},
+	// żółtko to jajko, nie mięs — trafia do nabiału (jak jajko (całe) w alergenach)
+	{"żółtko jaja", "nabiał"},
 	// nabiał
 	{"jogurt naturalny", "nabiał"},
 	{"twarożek", "nabiał"},
