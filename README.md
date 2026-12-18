@@ -81,7 +81,9 @@ co mu najbardziej podchodzi.
   nazwach dań **i składnikach** dań („marchewka” znajdzie „kasza z
   marchewką”); tapnięcie wiersza loguje próbę (+1), strzałka „›” otwiera
   ustawienia dania, a przy braku trafienia można od razu dodać produkt albo
-  złożyć nowe danie z wpisaną nazwą
+  złożyć nowe danie z wpisaną nazwą — a po zapisaniu nowego dania (z każdego
+  wejścia do kompozytora) **od razu otwiera się arkusz oceny**, więc pierwsza
+  próba zapisuje się tak samo jak przy produkcie, jednym tapnięciem
 - **Historia prób** — kiedy, z jaką notatką i oceną
 - **⏳ Zaległe (co dawno nie było na stole)** — osobny tryb sortowania listy:
   produkty nigdy niepróbowane w zwijanej sekcji na górze, a pod nią wszystkie

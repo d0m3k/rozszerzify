@@ -500,7 +500,18 @@ export function App() {
             meals={meals}
             categories={categories}
             onBack={() => { setMealDraftFoods([]); go('meals'); }}
-            onAdded={() => { setMealDraftName(''); setMealDraftFoods([]); go('meals'); refresh(); showToast('➕ Dodano danie'); }}
+            // Same flow as a quick-added product: the dish is usually composed
+            // because the kid just ate it, so the rating sheet opens right
+            // away — one tap records the first serving (all products too).
+            onAdded={(m) => {
+              setMealDraftName('');
+              setMealDraftFoods([]);
+              setMeals((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+              go('meals');
+              refresh();
+              showToast('➕ Dodano danie — zapisz, jak smakowało');
+              setMealSheetFor(m);
+            }}
             onCreateFood={handleCreateFood}
             prefillName={mealDraftName}
             prefillFoods={mealDraftFoods}

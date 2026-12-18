@@ -9,7 +9,8 @@ interface Props {
   meals: Meal[];
   categories: Category[];
   onBack: () => void;
-  onAdded: (id: number) => void;
+  /** Called with the freshly created meal (App opens the rating sheet for it). */
+  onAdded: (meal: Meal) => void;
   /** Creates a missing product from inside the composition picker. */
   onCreateFood: (input: { name: string; category: string }) => Promise<Food>;
   /** Name carried over from search ("Złóż z tego nowe danie"). */
@@ -55,7 +56,7 @@ export function AddMealPage({ foods, meals, categories, onBack, onAdded, onCreat
         items,
         sub_meals: subMeals,
       });
-      onAdded(meal.id);
+      onAdded(meal);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Nie udało się dodać dania');
     } finally {
