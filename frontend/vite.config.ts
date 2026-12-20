@@ -33,6 +33,24 @@ export default defineConfig({
         // response — a blind NetworkFirst cache would show numbers that ignore
         // taps the parent just recorded.
         cleanupOutdatedCaches: true,
+        // Karla webfont is shared with dom3k.pl / rybaspotting; cache it so the
+        // app still renders with the family font while offline.
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'google-fonts-stylesheets' },
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'google-fonts-webfonts',
+              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
       manifest: {
         name: 'Rozszerzify — dieta niemowlaka',
