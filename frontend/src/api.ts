@@ -5,7 +5,7 @@
 
 import { http, isOfflineError, errorMessage, ApiError, NetworkError } from './offline/http';
 import { enqueuePrepared, newOpId, type NewOp, type QueuedOp } from './offline/queue';
-import { readFeed, readFoodLog, readFoods, readMealLog, readMeals, readRanking, readStats, readWithCache } from './offline/reads';
+import { readFeed, readFoodLog, readFoods, readMealLog, readMeals, readStats, readWithCache } from './offline/reads';
 
 export { ApiError, NetworkError, isOfflineError, errorMessage };
 
@@ -161,17 +161,6 @@ export interface ServingPatch {
   items?: number[];
   /** Products served alongside this serving (meals only); not in the recipe. */
   extras?: number[];
-}
-
-export interface RankingEntry {
-  food_id: number;
-  name: string;
-  emoji: string;
-  category: string;
-  tries: number;
-  rating_count: number;
-  rating_avg: number;
-  rating_sum: number;
 }
 
 export interface AuthResponse {
@@ -347,7 +336,6 @@ export const api = {
   deleteMeal: (id: number) => request<{ ok: boolean }>(`/api/meals/${id}`, { method: 'DELETE' }),
   mealLog: (id: number) => readMealLog(id),
 
-  ranking: () => readRanking<RankingEntry[]>(),
   stats: () => readStats(),
   /** "Tydzień": dashboard ostatnich 7 dni (mięso / ryby / jajko / zboża). */
   weekly: () => readWithCache<WeeklyData>('/api/weekly'),

@@ -139,9 +139,3 @@ export async function readWithCache<T>(path: string): Promise<T> {
   const { data } = await readThrough<T>(path);
   return data;
 }
-
-/** Reads that are fine to keep online-only (small, never needed offline). */
-export async function readRanking<T>(): Promise<T> {
-  const { data } = await readThrough<T>('/api/ranking');
-  return data;
-}
