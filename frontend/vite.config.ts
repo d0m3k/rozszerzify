@@ -33,8 +33,9 @@ export default defineConfig({
         // response — a blind NetworkFirst cache would show numbers that ignore
         // taps the parent just recorded.
         cleanupOutdatedCaches: true,
-        // Karla webfont is shared with dom3k.pl / rybaspotting; cache it so the
-        // app still renders with the family font while offline.
+        // Atkinson Hyperlegible Next webfont is shared with dom3k.pl /
+        // rybaspotting; cache it so the app still renders with the family
+        // font while offline.
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
