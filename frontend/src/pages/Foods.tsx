@@ -27,8 +27,6 @@ interface Props {
   onPlus: (food: Food) => void;
   /** Plain "add a product" without recording a try. */
   onNew: () => void;
-  /** Compose a meal ("zjadł gruszkę z bananem i jajkiem"). */
-  onNewMeal: () => void;
   onRenameCategory: (id: number, name: string, emoji: string) => Promise<void>;
   onDeleteCategory: (id: number) => Promise<void>;
 }
@@ -96,7 +94,7 @@ function FoodRow({ f, cats, showCat, showAge, onOpen, onPlus }: { f: Food; cats:
   );
 }
 
-export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNew, onNewMeal, onRenameCategory, onDeleteCategory }: Props) {
+export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNew, onRenameCategory, onDeleteCategory }: Props) {
   const [sort, setSort] = useState<SortMode>(() => (localStorage.getItem(SORT_KEY) as SortMode) || 'priorytet');
   // Categories the parent folded away in the "Kategorie" view (persisted, so
   // the list keeps the shape they left it in).
@@ -186,14 +184,9 @@ export function FoodsPage({ foods, stats, categories, onOpenDetail, onPlus, onNe
     <div class="page">
       <div class="meals-head">
         <h2 class="page-title">🍽️ Jedzenie</h2>
-        <div class="meals-head-actions">
-          <button class="btn-ghost meals-new" onClick={onNewMeal}>
-            🍲 Złóż danie
-          </button>
-          <button class="btn-primary meals-new" onClick={onNew}>
-            ＋ Nowy produkt
-          </button>
-        </div>
+        <button class="btn-primary meals-new" onClick={onNew}>
+          ＋ Nowy produkt
+        </button>
       </div>
       <p class="page-subtitle">
         Co maluch już jadł i ile prób ma za sobą. Pojedyncze jedzenie logujesz w <b>+1</b>, a gdy
