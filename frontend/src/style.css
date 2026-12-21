@@ -25,6 +25,10 @@
 html, body {
   height: 100%;
   font-family: 'Atkinson Hyperlegible Next', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* Atkinson Next's default line box is 1.30em (Karla was 1.17em), which
+     inflated every stacked line inside list rows. Keep UI density close to
+     the old rhythm; prose blocks set their own line-height. */
+  line-height: 1.2;
   background: var(--bg);
   color: var(--text);
   overscroll-behavior: none;
